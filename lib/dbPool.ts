@@ -12,8 +12,8 @@ interface GlobalPoolContext {
 
 const globalForPool = globalThis as unknown as GlobalPoolContext;
 
-/** Decode percent-encoded characters (e.g. %40 → @) before parsing the URL. */
-function cleanUrl(url: string | undefined): string {
+/** Strip optional surrounding quotes and whitespace from env-provided DB URLs. */
+export function cleanDatabaseUrl(url: string | undefined): string {
   if (!url) return "";
   let cleaned = url.trim();
   if (
@@ -25,40 +25,14 @@ function cleanUrl(url: string | undefined): string {
   return cleaned;
 }
 
-function parseConnectionString(rawUrl: string | undefined): {
-  connectionString?: string;
-  user?: string;
-  password?: string;
-  host?: string;
-  port?: number;
-  database?: string;
-  ssl?: boolean | object;
-} {
-  const cleaned = cleanUrl(rawUrl);
-  if (!cleaned) return {};
-  try {
-    const u = new URL(cleaned);
-    const password = decodeURIComponent(u.password);
-    const user = decodeURIComponent(u.username);
-    const host = u.hostname;
-    const port = u.port ? parseInt(u.port, 10) : 5432;
-    const database = u.pathname.replace(/^\//, "");
-    const isRemote = !host.includes("localhost") && !host.includes("127.0.0.1");
-    return {
-      user,
-      password,
-      host,
-      port,
-      database,
-      ssl: isRemote ? { rejectUnauthorized: false } : undefined,
-    };
-  } catch {
-    return { connectionString: cleaned };
-  }
+function parsePositiveInt(raw: string | undefined, fallback: number, min: number, max: number): number {
+  const parsed = Number.parseInt(raw ?? "", 10);
+  if (!Number.isFinite(parsed) || parsed < min) return fallback;
+  return Math.min(parsed, max);
 }
 
 function createPool(): Pool {
-  const rawUrl = cleanUrl(process.env.DATABASE_URL || process.env.DIRECT_URL);
+  const rawUrl = cleanDatabaseUrl(process.env.DATABASE_URL || process.env.DIRECT_URL);
 
   if (!rawUrl) {
     console.error(
@@ -72,17 +46,25 @@ function createPool(): Pool {
     return dummyPool;
   }
 
+  // Only treat actual serverless runtimes as ephemeral; persistent Node/Docker
+  // deployments with NODE_ENV=production should keep a healthy multi-connection pool.
   const isServerless = Boolean(
-    process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.NODE_ENV === "production"
+    process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.NETLIFY
   );
 
-  const configuredPoolSize = Number.parseInt(process.env.PG_MAX_POOL ?? "", 10);
-  const maxPoolSize =
-    Number.isFinite(configuredPoolSize) && configuredPoolSize > 0
-      ? Math.min(configuredPoolSize, 50)
-      : isServerless
-      ? 1
-      : 10;
+  const maxPoolSize = parsePositiveInt(
+    process.env.PG_MAX_POOL,
+    isServerless ? 3 : 10,
+    1,
+    50
+  );
+  const connectionTimeoutMillis = parsePositiveInt(
+    process.env.PG_CONNECT_TIMEOUT_MS,
+    25000,
+    1000,
+    60000
+  );
+  const idleTimeoutMillis = isServerless ? 5000 : 30000;
 
   const isRemote =
     !rawUrl.includes("localhost") && !rawUrl.includes("127.0.0.1");
@@ -91,11 +73,11 @@ function createPool(): Pool {
     connectionString: rawUrl,
     ssl: isRemote ? { rejectUnauthorized: false } : undefined,
     max: maxPoolSize,
-    // On serverless, drop idle connections quickly (1s) so frozen lambdas do not reuse dead sockets
-    idleTimeoutMillis: isServerless ? 1000 : 30000,
-    connectionTimeoutMillis: 10000,
-    // keepAlive is effective on long-running containers, but causes stale socket hangs on serverless freeze
+    idleTimeoutMillis,
+    connectionTimeoutMillis,
+    // Keep idle sockets alive on persistent containers to avoid paying cold TLS/SASL handshakes
     keepAlive: !isServerless,
+    ...(isServerless ? {} : { keepAliveInitialDelayMillis: 10000 }),
     application_name: "apodocs",
   });
 
