@@ -1,13 +1,14 @@
-import { Pool } from "pg";
+import { Pool as PgPool } from "pg";
+import { Pool as NeonPool, neonConfig } from "@neondatabase/serverless";
 
 /**
  * Shared PostgreSQL pool used by both Prisma's adapter and the raw read paths.
- * Kept in its own module so hot read routes can import `pg` without importing
- * (or constructing) Prisma Client at all.
+ * Uses Neon's HTTP (`443`) transport when `DATABASE_URL` points to `.neon.tech`
+ * so environments blocking outbound TCP 5432/6543 still query Postgres cleanly.
  */
 
 interface GlobalPoolContext {
-  pgPool: Pool | undefined;
+  pgPool: PgPool | undefined;
 }
 
 const globalForPool = globalThis as unknown as GlobalPoolContext;
@@ -25,25 +26,53 @@ export function cleanDatabaseUrl(url: string | undefined): string {
   return cleaned;
 }
 
+export function getConfiguredDatabaseUrl(): string {
+  return cleanDatabaseUrl(process.env.DATABASE_URL || process.env.DIRECT_URL);
+}
+
+export function isNeonDatabaseUrl(url: string | undefined): boolean {
+  const cleaned = cleanDatabaseUrl(url);
+  if (!cleaned) return false;
+  try {
+    return new URL(cleaned).hostname.endsWith(".neon.tech");
+  } catch {
+    return cleaned.includes(".neon.tech");
+  }
+}
+
 function parsePositiveInt(raw: string | undefined, fallback: number, min: number, max: number): number {
   const parsed = Number.parseInt(raw ?? "", 10);
   if (!Number.isFinite(parsed) || parsed < min) return fallback;
   return Math.min(parsed, max);
 }
 
-function createPool(): Pool {
-  const rawUrl = cleanDatabaseUrl(process.env.DATABASE_URL || process.env.DIRECT_URL);
+function createPool(): PgPool {
+  const rawUrl = getConfiguredDatabaseUrl();
 
   if (!rawUrl) {
     console.error(
       "[db] DATABASE_URL is not set in environment variables. Database queries will fail."
     );
-    const dummyPool = new Pool({
+    const dummyPool = new PgPool({
       connectionTimeoutMillis: 500,
       host: "unconfigured-database-url.invalid",
     });
     dummyPool.on("error", () => {});
     return dummyPool;
+  }
+
+  if (isNeonDatabaseUrl(rawUrl)) {
+    // Send Pool.query() over HTTPS fetch (port 443) so environments that block
+    // outbound PostgreSQL TCP (5432/6543) still execute queries reliably.
+    neonConfig.poolQueryViaFetch = true;
+    if (typeof globalThis.WebSocket !== "undefined") {
+      neonConfig.webSocketConstructor = globalThis.WebSocket;
+    }
+    const neonPool = new NeonPool({ connectionString: rawUrl });
+    neonPool.on("error", (err: Error) => {
+      console.error("Unexpected error on idle Neon pool client:", err);
+    });
+    return neonPool as unknown as PgPool;
   }
 
   // Only treat actual serverless runtimes as ephemeral; persistent Node/Docker
@@ -69,7 +98,7 @@ function createPool(): Pool {
   const isRemote =
     !rawUrl.includes("localhost") && !rawUrl.includes("127.0.0.1");
 
-  const p = new Pool({
+  const p = new PgPool({
     connectionString: rawUrl,
     ssl: isRemote ? { rejectUnauthorized: false } : undefined,
     max: maxPoolSize,

@@ -2,7 +2,7 @@ import dns from "node:dns";
 import net from "node:net";
 import { NextResponse } from "next/server";
 import { Client } from "pg";
-import { cleanDatabaseUrl, pool } from "@/lib/dbPool";
+import { cleanDatabaseUrl, getConfiguredDatabaseUrl, isNeonDatabaseUrl, pool } from "@/lib/dbPool";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
@@ -153,39 +153,20 @@ async function probeHttps(url: string, timeoutMs = 2500) {
   }
 }
 
-export async function GET() {
-  const rawUrl = cleanDatabaseUrl(process.env.DATABASE_URL || process.env.DIRECT_URL);
-  const dbInfo = parseDbInfo(process.env.DATABASE_URL);
-  const directInfo = parseDbInfo(process.env.DIRECT_URL);
-
-  const envCheck = {
-    hasDatabaseUrl: Boolean(process.env.DATABASE_URL),
-    databaseUrlHost: dbInfo.host,
-    databaseUrlPort: dbInfo.port ? String(dbInfo.port) : null,
-    hasDirectUrl: Boolean(process.env.DIRECT_URL),
-    directUrlHost: directInfo.host,
-    directUrlPort: directInfo.port ? String(directInfo.port) : null,
-    hasJwtSecret: Boolean(process.env.JWT_SECRET),
-    nodeEnv: process.env.NODE_ENV,
-    isVercel: Boolean(process.env.VERCEL),
-  };
-
-  // Run quick parallel DNS + TCP + HTTPS(443) probes first (~2.5s max) so we always return JSON
-  // before the upstream edge proxy times out with HTTP 502.
+async function collectNetworkDiagnostics(dbInfo: ParsedDbInfo, directInfo: ParsedDbInfo, isNeon: boolean) {
   const probeTargets: Array<Promise<Awaited<ReturnType<typeof probeHost>>>> = [];
   if (dbInfo.host) {
-    const ports = Array.from(new Set([dbInfo.port ?? 5432, 5432, 6543]));
+    const ports = isNeon ? [443] : Array.from(new Set([dbInfo.port ?? 5432, 5432, 6543]));
     probeTargets.push(probeHost(dbInfo.host, ports));
   }
   const projectRef = dbInfo.projectRef ?? directInfo.projectRef;
   if (projectRef) {
     probeTargets.push(probeHost(`db.${projectRef}.supabase.co`, [5432]));
   }
-  probeTargets.push(probeHost("aws-0-eu-central-1.pooler.supabase.com", [5432]));
 
   const httpsTargets = [
+    ...(isNeon && dbInfo.host ? [`https://${dbInfo.host}/sql`] : []),
     "https://console.neon.tech",
-    "https://www.prisma.io",
     ...(projectRef ? [`https://${projectRef}.supabase.co/rest/v1/`] : []),
   ];
 
@@ -194,24 +175,49 @@ export async function GET() {
     Promise.all(httpsTargets.map((u) => probeHttps(u))),
   ]);
 
-  const primaryProbe = networkDiagnostics.find((n) => n.host === dbInfo.host);
-  const configuredPort = dbInfo.port ?? 5432;
-  const primaryTcpReachable =
-    primaryProbe?.tcpProbes.some((p) => p.port === configuredPort && p.ok) ?? false;
+  return { networkDiagnostics, httpsDiagnostics };
+}
 
-  if (!primaryTcpReachable && dbInfo.host) {
-    return NextResponse.json(
-      {
-        status: "error",
-        phase: "tcp",
-        env: envCheck,
-        poolStats: getPoolStats(),
-        error: `Outbound TCP to ${dbInfo.host}:${configuredPort} failed from this host`,
-        networkDiagnostics,
-        httpsDiagnostics,
-      },
-      { status: 500 }
-    );
+export async function GET() {
+  const rawUrl = getConfiguredDatabaseUrl();
+  const isNeon = isNeonDatabaseUrl(rawUrl);
+  const dbInfo = parseDbInfo(process.env.DATABASE_URL);
+  const directInfo = parseDbInfo(process.env.DIRECT_URL);
+
+  const envCheck = {
+    hasDatabaseUrl: Boolean(process.env.DATABASE_URL),
+    databaseUrlHost: dbInfo.host,
+    databaseUrlPort: isNeon ? "443" : dbInfo.port ? String(dbInfo.port) : null,
+    transport: isNeon ? "neon-http-443" : "pg-tcp",
+    hasDirectUrl: Boolean(process.env.DIRECT_URL),
+    directUrlHost: directInfo.host,
+    directUrlPort: directInfo.port ? String(directInfo.port) : null,
+    hasJwtSecret: Boolean(process.env.JWT_SECRET),
+    nodeEnv: process.env.NODE_ENV,
+    isVercel: Boolean(process.env.VERCEL),
+  };
+
+  if (!isNeon && dbInfo.host) {
+    const { networkDiagnostics, httpsDiagnostics } = await collectNetworkDiagnostics(dbInfo, directInfo, false);
+    const primaryProbe = networkDiagnostics.find((n) => n.host === dbInfo.host);
+    const configuredPort = dbInfo.port ?? 5432;
+    const primaryTcpReachable =
+      primaryProbe?.tcpProbes.some((p) => p.port === configuredPort && p.ok) ?? false;
+
+    if (!primaryTcpReachable) {
+      return NextResponse.json(
+        {
+          status: "error",
+          phase: "tcp",
+          env: envCheck,
+          poolStats: getPoolStats(),
+          error: `Outbound TCP to ${dbInfo.host}:${configuredPort} failed from this host`,
+          networkDiagnostics,
+          httpsDiagnostics,
+        },
+        { status: 500 }
+      );
+    }
   }
 
   const startTime = Date.now();
@@ -243,11 +249,13 @@ export async function GET() {
         latencyMs: prismaLatency,
         adminCount,
       },
-      networkDiagnostics,
     });
   } catch (error) {
     const errorLatency = Date.now() - startTime;
-    const handshakeTrace = rawUrl ? await traceDirectHandshake(rawUrl, 6000) : null;
+    const [{ networkDiagnostics, httpsDiagnostics }, handshakeTrace] = await Promise.all([
+      collectNetworkDiagnostics(dbInfo, directInfo, isNeon),
+      !isNeon && rawUrl ? traceDirectHandshake(rawUrl, 6000) : Promise.resolve(null),
+    ]);
 
     return NextResponse.json(
       {
@@ -259,6 +267,7 @@ export async function GET() {
         error: error instanceof Error ? error.message : String(error),
         handshakeTrace,
         networkDiagnostics,
+        httpsDiagnostics,
         stack: error instanceof Error ? error.stack : undefined,
       },
       { status: 500 }

@@ -1,11 +1,12 @@
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
-import { pool } from "@/lib/dbPool";
+import { PrismaNeonHttp } from "@prisma/adapter-neon";
+import { getConfiguredDatabaseUrl, isNeonDatabaseUrl, pool } from "@/lib/dbPool";
 
 /**
- * Prisma Client singleton for write paths and admin queries. Read-only hot
- * paths use `lib/dbPool` directly, so they never pay Prisma's cold-start cost.
- * Attaching to globalThis avoids spawning multiple clients across hot reloads.
+ * Prisma Client singleton for write paths and admin queries. Uses Neon's HTTP
+ * adapter (port 443 fetch) when pointed at `.neon.tech`, otherwise shares the
+ * `pg` pool from `lib/dbPool`.
  */
 interface GlobalPrismaContext {
   prisma: PrismaClient | undefined;
@@ -13,7 +14,10 @@ interface GlobalPrismaContext {
 
 const globalForPrisma = globalThis as unknown as GlobalPrismaContext;
 
-const adapter = new PrismaPg(pool);
+const rawUrl = getConfiguredDatabaseUrl();
+const adapter = isNeonDatabaseUrl(rawUrl)
+  ? new PrismaNeonHttp(rawUrl, {})
+  : new PrismaPg(pool);
 
 export const prisma =
   globalForPrisma.prisma ??
