@@ -137,9 +137,9 @@ export default function AdminSidebarLayout({
 
       {/* Sidebar Navigation */}
       <aside
-        className={`fixed inset-y-0 ltr:left-0 rtl:right-0 z-50 w-72 bg-white ltr:border-r rtl:border-l border-gray-200/90 flex flex-col justify-between transition-transform duration-300 ease-in-out lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 ltr:left-0 rtl:right-0 z-50 w-72 lg:w-64 xl:w-68 shrink-0 bg-white ltr:border-r rtl:border-l border-gray-200/90 flex flex-col justify-between transition-transform duration-300 ease-in-out lg:sticky lg:top-0 lg:h-screen lg:z-20 lg:translate-x-0 lg:ltr:translate-x-0 lg:rtl:translate-x-0 ${
           isMobileOpen
-            ? "translate-x-0"
+            ? "translate-x-0 ltr:translate-x-0 rtl:translate-x-0"
             : "ltr:-translate-x-full rtl:translate-x-full"
         }`}
       >

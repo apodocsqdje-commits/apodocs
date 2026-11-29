@@ -15,6 +15,7 @@ import UploadSuccessModal from "@/components/UploadSuccessModal";
 import {
   GraduationCap,
   FileText,
+  ImagePlus,
   UploadCloud,
   Trash2,
   ChevronDown,
@@ -84,7 +85,8 @@ export default function UploadPage() {
   } | null>(null);
   const [uploadsRefreshKey, setUploadsRefreshKey] = useState(0);
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
+  const pdfInputRef = useRef<HTMLInputElement>(null);
   const createdUrlsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
@@ -156,8 +158,11 @@ export default function UploadPage() {
   const resetFileSelection = () => {
     setPdfFile(null);
     clearImageItems();
-    if (fileInputRef.current) {
-      fileInputRef.current.value = "";
+    if (imageInputRef.current) {
+      imageInputRef.current.value = "";
+    }
+    if (pdfInputRef.current) {
+      pdfInputRef.current.value = "";
     }
   };
 
@@ -741,18 +746,19 @@ export default function UploadPage() {
               </div>
             </div>
 
-            {/* Drag & Drop File Upload Zone */}
+            {/* Dual File Pickers (Gallery Multi-Select vs PDF) + Drag & Drop */}
             <div>
-              <label htmlFor="file-upload-input" className="block text-sm font-semibold text-gray-900 mb-1.5 cursor-pointer">
+              <span className="block text-sm font-semibold text-gray-900 mb-1.5">
                 {t("upload.step4", "Fichier")} <span className="text-blue-600">*</span>
-              </label>
+              </span>
 
+              {/* Dedicated Image Gallery Multi-Select Input (no capture hijack on mobile) */}
               <input
-                id="file-upload-input"
-                ref={fileInputRef}
+                id="image-upload-input"
+                ref={imageInputRef}
                 type="file"
                 multiple
-                accept=".pdf,image/png,image/jpeg,image/webp,image/gif,image/bmp"
+                accept="image/*"
                 className="hidden"
                 onChange={(e: ChangeEvent<HTMLInputElement>) => {
                   if (e.target.files && e.target.files.length > 0) {
@@ -762,21 +768,35 @@ export default function UploadPage() {
                 }}
               />
 
-              <label
-                htmlFor="file-upload-input"
+              {/* Dedicated PDF File Input */}
+              <input
+                id="pdf-upload-input"
+                ref={pdfInputRef}
+                type="file"
+                accept="application/pdf,.pdf"
+                className="hidden"
+                onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                  if (e.target.files && e.target.files.length > 0) {
+                    handleFilesSelected(e.target.files);
+                    e.target.value = "";
+                  }
+                }}
+              />
+
+              <div
                 onDragOver={handleDragOver}
                 onDragLeave={handleDragLeave}
                 onDrop={handleDrop}
-                className={`group relative flex flex-col items-center justify-center p-8 border-2 border-dashed rounded-xl cursor-pointer transition text-center select-none ${
+                className={`relative flex flex-col items-center justify-center p-6 sm:p-8 border-2 border-dashed rounded-xl transition text-center select-none ${
                   isDragging
                     ? "border-blue-600 bg-blue-50/70 scale-[1.01]"
                     : pdfFile
                     ? "border-blue-400 bg-blue-50/30"
-                    : "border-gray-300 hover:border-blue-500 hover:bg-gray-50 active:bg-gray-100"
+                    : "border-gray-300 hover:border-blue-400 bg-gray-50/40"
                 }`}
               >
                 {pdfFile ? (
-                  <div className="flex flex-col items-center space-y-2 pointer-events-auto">
+                  <div className="flex flex-col items-center space-y-2">
                     <div className="w-12 h-12 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center">
                       <FileText className="w-6 h-6" />
                     </div>
@@ -785,38 +805,67 @@ export default function UploadPage() {
                         {pdfFile.name}
                       </p>
                       <p className="text-xs text-gray-500 mt-0.5">
-                        {formatFileSize(pdfFile.size)} • {t("upload.replace_hint", "Cliquer ou glisser pour remplacer")}
+                        {formatFileSize(pdfFile.size)}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        resetFileSelection();
-                      }}
-                      className="inline-flex items-center gap-1 text-xs text-red-600 hover:text-red-700 font-medium pt-1 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>{t("upload.remove_file", "Supprimer le fichier")}</span>
-                    </button>
+                    <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => pdfInputRef.current?.click()}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-gray-200 hover:bg-gray-50 text-xs font-semibold text-gray-700 cursor-pointer"
+                      >
+                        <FileText className="w-3.5 h-3.5 text-blue-600" />
+                        <span>{t("upload.replace_pdf", "Changer le PDF")}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={resetFileSelection}
+                        className="inline-flex items-center gap-1 text-xs text-red-600 hover:text-red-700 font-medium px-2.5 py-1.5 rounded-lg hover:bg-red-50 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>{t("upload.remove_file", "Supprimer")}</span>
+                      </button>
+                    </div>
                   </div>
                 ) : (
-                  <div className="flex flex-col items-center space-y-2 pointer-events-none">
-                    <div className="w-12 h-12 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center group-hover:scale-110 transition-transform">
+                  <div className="flex flex-col items-center space-y-4 w-full">
+                    <div className="w-12 h-12 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center">
                       <UploadCloud className="w-6 h-6" />
                     </div>
                     <div>
                       <p className="text-sm font-semibold text-gray-900">
-                        {t("upload.drop_title", "Cliquez pour choisir un PDF ou plusieurs images (1 à 100+) ou glissez ici")}
+                        {t("upload.drop_title", "Choisissez vos images (Galerie) ou un fichier PDF")}
                       </p>
                       <p className="text-xs text-gray-500 mt-1">
-                        {t("upload.drop_formats", "1 fichier PDF, ou une/plusieurs images (converties et compressées automatiquement en PDF léger)")}
+                        {t(
+                          "upload.drop_formats",
+                          "Sélectionnez 1 à 100+ photos dans la galerie (converties automatiquement en PDF léger) ou importez un PDF existant."
+                        )}
                       </p>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5 w-full max-w-md pt-1">
+                      <button
+                        type="button"
+                        onClick={() => imageInputRef.current?.click()}
+                        className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white text-xs sm:text-sm font-bold shadow-xs transition cursor-pointer"
+                      >
+                        <ImagePlus className="w-4 h-4 shrink-0" />
+                        <span>{t("upload.pick_gallery_images", "Images depuis la Galerie")}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => pdfInputRef.current?.click()}
+                        className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-white hover:bg-gray-50 active:bg-gray-100 text-gray-800 border border-gray-300 text-xs sm:text-sm font-semibold shadow-2xs transition cursor-pointer"
+                      >
+                        <FileText className="w-4 h-4 shrink-0 text-red-600" />
+                        <span>{t("upload.pick_pdf_file", "Fichier PDF")}</span>
+                      </button>
                     </div>
                   </div>
                 )}
-              </label>
+              </div>
 
               {imageItems.length > 0 && (
                 <UploadImageQueue
@@ -826,7 +875,7 @@ export default function UploadPage() {
                   compressedResult={compressedResult}
                   conversionProgress={conversionProgress}
                   isConverting={isConverting}
-                  onAddMore={() => fileInputRef.current?.click()}
+                  onAddMore={() => imageInputRef.current?.click()}
                   onRemoveItem={handleRemoveImage}
                   onMoveItem={handleMoveImage}
                   onReverseOrder={handleReverseImages}

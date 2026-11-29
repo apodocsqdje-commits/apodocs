@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   X,
@@ -8,10 +8,20 @@ import {
   Download,
   User,
   Lock,
+  Maximize2,
+  Minimize2,
+  AlertCircle,
+  Flag,
 } from "lucide-react";
 import LikeButton from "./LikeButton";
 import ApproveButton from "./ApproveButton";
 import RejectButton from "./RejectButton";
+import DeleteButton from "./DeleteButton";
+import FlagButton from "./FlagButton";
+import EnhanceQualityButton from "./EnhanceQualityButton";
+import PdfCanvasViewer from "./PdfCanvasViewer";
+import { DismissRemarkButton } from "./SuperAdminRemarkActions";
+import type { AdminPermissions } from "@/lib/adminPermissions";
 import { useI18n } from "@/lib/i18nContext";
 
 export interface PreviewDocumentData {
@@ -22,6 +32,10 @@ export interface PreviewDocumentData {
   status?: string;
   realName?: string | null;
   authorName?: string | null;
+  rejectionReason?: string | null;
+  rejectedBy?: string | null;
+  remarkReason?: string | null;
+  remarkBy?: string | null;
   likes?: number;
   createdAt: string | Date;
   facultyName?: string;
@@ -36,60 +50,129 @@ interface DocumentPreviewModalProps {
   isOpen: boolean;
   onClose: () => void;
   isAdmin?: boolean;
+  adminPermissions?: AdminPermissions;
 }
+
+const typeLabelKeys: Record<string, { key: string; fallback: string }> = {
+  COURSE: { key: "type.course", fallback: "Cours" },
+  EXAM: { key: "type.exam", fallback: "Examen" },
+  TD_TP: { key: "type.td_tp", fallback: "TD / TP" },
+  SUMMARY: { key: "type.summary", fallback: "Résumé" },
+};
 
 export default function DocumentPreviewModal({
   document,
   isOpen,
   onClose,
   isAdmin = false,
+  adminPermissions,
 }: DocumentPreviewModalProps) {
-  const { t, isRTL } = useI18n();
-  const [iframeLoading, setIframeLoading] = useState(true);
+  const { t } = useI18n();
+  const [isModalFullscreen, setIsModalFullscreen] = useState(false);
 
+  const pushedHistoryRef = useRef(false);
+  const navigatingAwayRef = useRef(false);
+  const closingViaPopstateRef = useRef(false);
+
+  const handleRequestClose = useCallback(() => {
+    setIsModalFullscreen(false);
+    if (
+      typeof window !== "undefined" &&
+      pushedHistoryRef.current &&
+      !closingViaPopstateRef.current &&
+      !navigatingAwayRef.current
+    ) {
+      pushedHistoryRef.current = false;
+      window.history.back();
+    }
+    onClose();
+  }, [onClose]);
+
+  // Sync non-state navigation refs whenever the modal opens for a document
   useEffect(() => {
-    if (isOpen) {
-      setIframeLoading(true);
+    if (isOpen && document?.id) {
+      navigatingAwayRef.current = false;
+      closingViaPopstateRef.current = false;
     }
   }, [isOpen, document?.id]);
 
+  // Push history entry so mobile Back closes the modal cleanly instead of exiting PWA
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+    if (!isOpen || !document) return;
+
+    window.history.pushState({ modalPreview: document.id }, "");
+    pushedHistoryRef.current = true;
+    window.document.body.style.overflow = "hidden";
+
+    const handlePopState = () => {
+      closingViaPopstateRef.current = true;
+      pushedHistoryRef.current = false;
+      setIsModalFullscreen(false);
+      onClose();
     };
-    if (isOpen) {
-      window.addEventListener("keydown", handleKeyDown);
-      window.document.body.style.overflow = "hidden";
-    }
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (isModalFullscreen) {
+          setIsModalFullscreen(false);
+        } else {
+          handleRequestClose();
+        }
+      }
+    };
+
+    window.addEventListener("popstate", handlePopState);
+    window.addEventListener("keydown", handleKeyDown);
+
     return () => {
+      window.removeEventListener("popstate", handlePopState);
       window.removeEventListener("keydown", handleKeyDown);
       window.document.body.style.overflow = "unset";
     };
-  }, [isOpen, onClose]);
+  }, [isOpen, document, isModalFullscreen, onClose, handleRequestClose]);
 
   if (!isOpen || !document) return null;
 
-  const isPdf = /\.pdf($|\?)/i.test(document.fileUrl) || document.fileUrl.includes("/raw/upload/");
+  const isPdf =
+    /\.pdf($|\?)/i.test(document.fileUrl) || document.fileUrl.includes("/raw/upload/");
   const downloadHref = `/api/documents/${document.id}/download`;
   const inlinePdfHref = `/api/documents/${document.id}/download?inline=1`;
+  const typeMeta = typeLabelKeys[document.type];
+  const typeLabel = typeMeta ? t(typeMeta.key, typeMeta.fallback) : document.type;
+
+  const canApprove = adminPermissions ? adminPermissions.canApprove : isAdmin;
+  const canReject = adminPermissions ? adminPermissions.canReject : isAdmin;
+  const canDelete = adminPermissions
+    ? adminPermissions.canDelete
+    : false;
+  const canFlag = adminPermissions
+    ? !adminPermissions.canDelete && adminPermissions.canFlag
+    : false;
+  const isSuperAdmin = adminPermissions?.role === "SUPER_ADMIN";
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 md:p-6 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150"
-      onClick={onClose}
+      className={`fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs animate-in fade-in duration-150 ${
+        isModalFullscreen ? "p-0" : "p-2 sm:p-4 md:p-6"
+      }`}
+      onClick={handleRequestClose}
     >
       <div
-        className="relative w-full max-w-4xl h-[92vh] sm:h-[90vh] bg-white rounded-2xl shadow-2xl border border-gray-200 flex flex-col overflow-hidden animate-in zoom-in-95 duration-150 will-change-transform"
+        className={`relative w-full bg-white shadow-2xl border border-gray-200 flex flex-col overflow-hidden animate-in zoom-in-95 duration-150 will-change-transform ${
+          isModalFullscreen
+            ? "max-w-none h-dvh rounded-none border-0"
+            : "max-w-4xl h-[92dvh] sm:h-[90vh] rounded-2xl"
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Modal Header */}
-        <div className="px-4 sm:px-5 py-3 sm:py-3.5 border-b border-gray-200 flex items-center justify-between gap-2 sm:gap-3 bg-white shrink-0">
-          <div className="min-w-0 flex-1">
+        {/* Modal Header (No "..." truncation!) */}
+        <div className="px-3.5 sm:px-5 py-3 border-b border-gray-200 flex flex-wrap items-start sm:items-center justify-between gap-2.5 bg-white shrink-0">
+          <div className="min-w-0 flex-1 basis-56">
             <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap mb-1">
               <span className="px-2 py-0.5 rounded text-[10px] sm:text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
-                {document.type}
+                {typeLabel}
               </span>
               {document.status === "PENDING" && (
                 <span className="px-2 py-0.5 rounded text-[10px] sm:text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
@@ -108,24 +191,30 @@ export default function DocumentPreviewModal({
               )}
             </div>
 
-            <h2 className="text-sm sm:text-base md:text-lg font-bold text-gray-900 truncate" title={document.title}>
+            <h2 className="text-sm sm:text-base md:text-lg font-bold text-gray-900 leading-snug break-words">
               {document.title}
             </h2>
 
-            <div className="flex items-center gap-2 sm:gap-3 text-xs text-gray-500 pt-0.5 flex-wrap">
+            <div className="flex items-center gap-x-2 gap-y-0.5 text-xs text-gray-500 pt-1 flex-wrap">
               {document.facultyAcronym && (
                 <span className="font-semibold text-gray-700">{document.facultyAcronym}</span>
               )}
               {document.departmentName && (
                 <>
                   <span>•</span>
-                  <span className="truncate max-w-[120px] sm:max-w-[160px]">{document.departmentName}</span>
+                  <span className="break-words">{document.departmentName}</span>
+                </>
+              )}
+              {document.semester && (
+                <>
+                  <span>•</span>
+                  <span className="font-semibold text-blue-600">S{document.semester}</span>
                 </>
               )}
               {document.subjectName && (
                 <>
                   <span>•</span>
-                  <span className="font-medium text-blue-600 truncate max-w-[120px] sm:max-w-[160px]">
+                  <span className="font-medium text-blue-700 break-words">
                     {document.subjectName}
                   </span>
                 </>
@@ -138,24 +227,51 @@ export default function DocumentPreviewModal({
               {isAdmin && document.realName && (
                 <span className="inline-flex items-center gap-1 font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded text-[10px]">
                   <Lock className="w-2.5 h-2.5 text-amber-600" />
-                  <span>{t("documentViewer.admin_real_name", "Réel:")} {document.realName}</span>
+                  <span>
+                    {t("documentViewer.admin_real_name", "Réel:")} {document.realName}
+                  </span>
                 </span>
               )}
             </div>
           </div>
 
-          {/* Action buttons on top right */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {/* Action buttons */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 self-end sm:self-center">
             <LikeButton documentId={document.id} initialLikes={document.likes || 0} size="sm" />
+
+            <button
+              type="button"
+              onClick={() => setIsModalFullscreen((v) => !v)}
+              className="p-2 sm:px-2.5 rounded-xl text-gray-700 hover:text-gray-900 hover:bg-gray-100 border border-gray-200 transition text-xs font-semibold inline-flex items-center gap-1 cursor-pointer active:scale-95"
+              title={
+                isModalFullscreen
+                  ? t("card.exit_fullscreen", "Réduire")
+                  : t("card.fullscreen", "Plein écran")
+              }
+            >
+              {isModalFullscreen ? (
+                <Minimize2 className="w-4 h-4" />
+              ) : (
+                <Maximize2 className="w-4 h-4" />
+              )}
+              <span className="hidden md:inline">
+                {isModalFullscreen
+                  ? t("card.exit_fullscreen", "Réduire")
+                  : t("card.fullscreen", "Plein écran")}
+              </span>
+            </button>
 
             <Link
               href={`/documents/${document.id}`}
-              onClick={onClose}
-              className="p-2 sm:px-2.5 rounded-xl text-gray-600 hover:text-gray-900 hover:bg-gray-100 border border-gray-200 transition text-xs font-semibold inline-flex items-center gap-1 cursor-pointer active:scale-95"
-              title={t("card.fullscreen", "Plein écran")}
+              onClick={() => {
+                navigatingAwayRef.current = true;
+                pushedHistoryRef.current = false;
+                onClose();
+              }}
+              className="p-2 rounded-xl text-gray-500 hover:text-gray-900 hover:bg-gray-100 border border-gray-200 transition text-xs font-semibold inline-flex items-center gap-1 cursor-pointer active:scale-95"
+              title={t("documentViewer.dedicated_page", "Page dédiée")}
             >
               <ExternalLink className="w-4 h-4" />
-              <span className="hidden md:inline">{t("card.fullscreen", "Plein écran")}</span>
             </Link>
 
             <a
@@ -170,7 +286,7 @@ export default function DocumentPreviewModal({
 
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleRequestClose}
               className="p-2 sm:p-2.5 rounded-xl text-gray-400 hover:text-gray-700 hover:bg-gray-100 cursor-pointer transition active:scale-95"
               aria-label={t("card.close", "Fermer")}
             >
@@ -179,26 +295,41 @@ export default function DocumentPreviewModal({
           </div>
         </div>
 
-        {/* Modal Body / Viewer */}
-        <div className="flex-1 bg-slate-100 overflow-hidden flex items-center justify-center p-2 sm:p-4 relative">
-          {isPdf ? (
-            <>
-              {iframeLoading && (
-                <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-white/95">
-                  <div className="w-9 h-9 border-3 border-blue-600 border-t-transparent rounded-full animate-spin" />
-                  <p className="text-xs font-semibold text-gray-700 animate-pulse">
-                    {t("documentViewer.loading", "Chargement du document...")}
-                  </p>
-                </div>
+        {/* Rejection / Flag Notice Banner inside modal */}
+        {document.status === "REJECTED" && document.rejectionReason && (
+          <div className="px-4 py-2.5 bg-rose-50 border-b border-rose-200 text-xs text-rose-900 flex items-start gap-2 shrink-0">
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <div>
+              <span className="font-bold">
+                {t("myuploads.rejection_reason_label", "Motif du rejet :")}
+              </span>{" "}
+              <span>{document.rejectionReason}</span>
+              {isAdmin && document.rejectedBy && (
+                <span className="text-rose-700 ml-1">(@{document.rejectedBy})</span>
               )}
-              <iframe
-                src={inlinePdfHref}
-                className="w-full h-full bg-white rounded-xl shadow-inner border border-gray-200"
-                title={document.title}
-                allow="fullscreen"
-                onLoad={() => setIframeLoading(false)}
-              />
-            </>
+            </div>
+          </div>
+        )}
+
+        {isAdmin && document.remarkReason && (
+          <div className="px-4 py-2.5 bg-amber-50 border-b border-amber-200 text-xs text-amber-950 flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-start gap-2">
+              <Flag className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <div>
+                <span className="font-bold">Remarque @{document.remarkBy || "mod"} :</span>{" "}
+                <span>{document.remarkReason}</span>
+              </div>
+            </div>
+            {isSuperAdmin && (
+              <DismissRemarkButton documentId={document.id} onSuccess={handleRequestClose} />
+            )}
+          </div>
+        )}
+
+        {/* Modal Body / Viewer */}
+        <div className="flex-1 bg-slate-100 overflow-hidden flex items-center justify-center relative">
+          {isPdf ? (
+            <PdfCanvasViewer url={inlinePdfHref} downloadUrl={downloadHref} />
           ) : (
             <div className="w-full h-full flex items-center justify-center overflow-auto p-2 sm:p-4">
               <img
@@ -212,27 +343,58 @@ export default function DocumentPreviewModal({
 
         {/* Admin Quick Action Footer */}
         {isAdmin && (
-          <div className="px-5 py-3 border-t border-gray-200 bg-gray-50 flex items-center justify-between gap-3 shrink-0">
+          <div className="px-4 sm:px-5 py-3 border-t border-gray-200 bg-gray-50 flex flex-wrap items-center justify-between gap-2 shrink-0">
             <span className="text-xs text-gray-500">
               Modération directe depuis la prévisualisation
             </span>
 
-            <div className="flex items-center gap-2">
-              {document.status !== "REJECTED" && (
+            <div className="flex flex-wrap items-center gap-2">
+              {(adminPermissions?.role === "SUPER_ADMIN" || adminPermissions?.canEnhance) && (
+                <EnhanceQualityButton
+                  documentId={document.id}
+                  documentTitle={document.title}
+                  fileUrl={document.fileUrl}
+                  variant="modal"
+                  onSuccess={handleRequestClose}
+                />
+              )}
+
+              {document.status !== "REJECTED" && canReject && (
                 <RejectButton
                   documentId={document.id}
                   documentTitle={document.title}
                   variant="modal"
-                  onSuccess={onClose}
+                  onSuccess={handleRequestClose}
                 />
               )}
 
-              {document.status !== "APPROVED" && (
+              {document.status !== "APPROVED" && canApprove && (
                 <ApproveButton
                   documentId={document.id}
                   documentTitle={document.title}
                   variant="modal"
-                  onSuccess={onClose}
+                  onSuccess={handleRequestClose}
+                />
+              )}
+
+              {canDelete && (
+                <DeleteButton
+                  documentId={document.id}
+                  documentUrl={document.fileUrl}
+                  documentTitle={document.title}
+                  requireReason={adminPermissions?.role === "MODERATOR"}
+                  variant="modal"
+                  onSuccess={handleRequestClose}
+                />
+              )}
+
+              {canFlag && (
+                <FlagButton
+                  documentId={document.id}
+                  documentTitle={document.title}
+                  alreadyFlagged={Boolean(document.remarkReason)}
+                  variant="modal"
+                  onSuccess={handleRequestClose}
                 />
               )}
             </div>

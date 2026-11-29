@@ -1,9 +1,9 @@
 "use server";
 
 import bcrypt from "bcryptjs";
-import { prisma } from "@/lib/prisma";
-import { getSession } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
+import { prisma } from "@/lib/prisma";
+import { getCurrentAdminPermissions } from "@/lib/adminPermissions";
 
 export type ManageAdminResult = {
   success: boolean;
@@ -11,8 +11,78 @@ export type ManageAdminResult = {
   error?: string;
 };
 
+export interface ModeratorPermissionsInput {
+  allFaculties: boolean;
+  allowedFaculties: string[];
+  canApprove: boolean;
+  canReject: boolean;
+  canDelete: boolean;
+  canFlag: boolean;
+  canEnhance: boolean;
+}
+
+async function normalizeAndValidatePermissions(
+  input: ModeratorPermissionsInput
+): Promise<
+  | { ok: true; data: ModeratorPermissionsInput }
+  | { ok: false; error: string }
+> {
+  const hasAnyAction =
+    input.canApprove ||
+    input.canReject ||
+    input.canDelete ||
+    input.canFlag ||
+    input.canEnhance;
+
+  if (!hasAnyAction) {
+    return {
+      ok: false,
+      error: "Veuillez sélectionner au moins une action autorisée pour ce modérateur.",
+    };
+  }
+
+  if (input.allFaculties) {
+    return {
+      ok: true,
+      data: {
+        ...input,
+        allFaculties: true,
+        allowedFaculties: [],
+      },
+    };
+  }
+
+  const dbFaculties = await prisma.faculty.findMany({
+    select: { acronym: true },
+  });
+  const validAcronyms = new Set(dbFaculties.map((f) => f.acronym.toUpperCase()));
+  const normalizedFaculties = Array.from(
+    new Set(
+      (input.allowedFaculties || [])
+        .map((f) => f.trim().toUpperCase())
+        .filter((f) => validAcronyms.has(f))
+    )
+  );
+
+  if (normalizedFaculties.length === 0) {
+    return {
+      ok: false,
+      error: "Veuillez sélectionner au moins une faculté (ou choisir Toutes les facultés).",
+    };
+  }
+
+  return {
+    ok: true,
+    data: {
+      ...input,
+      allFaculties: false,
+      allowedFaculties: normalizedFaculties,
+    },
+  };
+}
+
 /**
- * Server Action: Creates a new MODERATOR account.
+ * Server Action: Creates a new MODERATOR account with granular faculty & action permissions.
  * Strictly protected for SUPER_ADMIN role only.
  */
 export async function createModeratorAccount(
@@ -20,20 +90,12 @@ export async function createModeratorAccount(
   formData: FormData
 ): Promise<ManageAdminResult> {
   try {
-    // Step 6: Security Verification - Read session cookie first
-    const session = await getSession();
+    const perms = await getCurrentAdminPermissions();
 
-    if (!session) {
+    if (!perms || perms.role !== "SUPER_ADMIN") {
       return {
         success: false,
-        error: "Unauthorized: Vous devez être connecté en tant que SUPER_ADMIN.",
-      };
-    }
-
-    if (session.role !== "SUPER_ADMIN") {
-      return {
-        success: false,
-        error: "Unauthorized: Seul un SUPER_ADMIN a l'autorisation de créer des comptes modérateurs.",
+        error: "Unauthorized: Seul un SUPER_ADMIN peut créer des comptes modérateurs.",
       };
     }
 
@@ -54,7 +116,6 @@ export async function createModeratorAccount(
       };
     }
 
-    // Check if username is already taken with lightweight select
     const existing = await prisma.admin.findUnique({
       where: { username },
       select: { id: true },
@@ -67,23 +128,42 @@ export async function createModeratorAccount(
       };
     }
 
-    // Hash the password securely
+    const facultyScope = (formData.get("facultyScope") as string) || "ALL";
+    const selectedFaculties = formData
+      .getAll("allowedFaculties")
+      .map((val) => String(val));
+
+    const parsed = await normalizeAndValidatePermissions({
+      allFaculties: facultyScope === "ALL",
+      allowedFaculties: selectedFaculties,
+      canApprove: formData.get("canApprove") === "on",
+      canReject: formData.get("canReject") === "on",
+      canDelete: formData.get("canDelete") === "on",
+      canFlag: formData.get("canFlag") === "on",
+      canEnhance: formData.get("canEnhance") === "on",
+    });
+
+    if (!parsed.ok) {
+      return { success: false, error: parsed.error };
+    }
+
     const hashedPassword = await bcrypt.hash(password, 10);
 
-    // Save as MODERATOR
     await prisma.admin.create({
       data: {
         username,
         password: hashedPassword,
         role: "MODERATOR",
+        ...parsed.data,
       },
     });
 
     revalidatePath("/admin/manage-admins");
+    revalidatePath("/admin");
 
     return {
       success: true,
-      message: `Le compte modérateur "${username}" a été créé avec succès.`,
+      message: `Le compte modérateur "${username}" a été créé avec ses permissions personnalisées.`,
     };
   } catch (error) {
     console.error("Erreur createModeratorAccount:", error);
@@ -98,6 +178,61 @@ export async function createModeratorAccount(
 }
 
 /**
+ * Updates faculty scope and allowed actions for an existing MODERATOR account.
+ */
+export async function updateModeratorPermissions(
+  adminId: string,
+  input: ModeratorPermissionsInput
+): Promise<ManageAdminResult> {
+  try {
+    const perms = await getCurrentAdminPermissions();
+
+    if (!perms || perms.role !== "SUPER_ADMIN") {
+      return {
+        success: false,
+        error: "Unauthorized: Seul un SUPER_ADMIN peut modifier les permissions.",
+      };
+    }
+
+    const target = await prisma.admin.findUnique({
+      where: { id: adminId },
+      select: { id: true, role: true, username: true },
+    });
+
+    if (!target || target.role !== "MODERATOR") {
+      return {
+        success: false,
+        error: "Compte modérateur introuvable.",
+      };
+    }
+
+    const parsed = await normalizeAndValidatePermissions(input);
+    if (!parsed.ok) {
+      return { success: false, error: parsed.error };
+    }
+
+    await prisma.admin.update({
+      where: { id: adminId },
+      data: parsed.data,
+    });
+
+    revalidatePath("/admin/manage-admins");
+    revalidatePath("/admin");
+
+    return {
+      success: true,
+      message: `Permissions mises à jour pour @${target.username}.`,
+    };
+  } catch (error) {
+    console.error("Erreur updateModeratorPermissions:", error);
+    return {
+      success: false,
+      error: "Impossible de mettre à jour les permissions du modérateur.",
+    };
+  }
+}
+
+/**
  * Server Action: Revokes access (deletes) a moderator account.
  * Strictly protected for SUPER_ADMIN role only.
  */
@@ -105,17 +240,9 @@ export async function revokeAdminAccess(
   adminId: string
 ): Promise<ManageAdminResult> {
   try {
-    // Step 6: Security Verification - Read session cookie first
-    const session = await getSession();
+    const perms = await getCurrentAdminPermissions();
 
-    if (!session) {
-      return {
-        success: false,
-        error: "Unauthorized: Vous devez être connecté en tant que SUPER_ADMIN.",
-      };
-    }
-
-    if (session.role !== "SUPER_ADMIN") {
+    if (!perms || perms.role !== "SUPER_ADMIN") {
       return {
         success: false,
         error: "Unauthorized: Seul un SUPER_ADMIN a l'autorisation de révoquer un accès.",
@@ -129,8 +256,7 @@ export async function revokeAdminAccess(
       };
     }
 
-    // Prevent Super Admin from deleting their own current account
-    if (session.id === adminId) {
+    if (perms.id === adminId) {
       return {
         success: false,
         error: "Action impossible: Vous ne pouvez pas révoquer votre propre compte administrateur.",
@@ -149,7 +275,6 @@ export async function revokeAdminAccess(
       };
     }
 
-    // Perform deletion
     await prisma.admin.delete({
       where: { id: adminId },
     });

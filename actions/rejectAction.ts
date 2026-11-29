@@ -1,8 +1,11 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
-import { getSession } from "@/lib/auth";
-import { revalidatePath, revalidateTag } from "next/cache";
+import {
+  getCurrentAdminPermissions,
+  revalidateDocumentCaches,
+  verifyDocumentScope,
+} from "@/lib/adminPermissions";
 
 export type RejectActionResult = {
   success: boolean;
@@ -11,27 +14,27 @@ export type RejectActionResult = {
 };
 
 /**
- * Server Action: Rejects a document.
- * Authorized for both SUPER_ADMIN and MODERATOR roles.
- * Optimized with narrow field selection and cache revalidation.
+ * Server Action: Rejects a document with a mandatory reason visible to uploader & admins.
+ * Requires SUPER_ADMIN or MODERATOR with canReject + faculty access.
  */
 export async function rejectDocument(
-  documentId: string
+  documentId: string,
+  reason: string
 ): Promise<RejectActionResult> {
   try {
-    const session = await getSession();
+    const perms = await getCurrentAdminPermissions();
 
-    if (!session) {
+    if (!perms) {
       return {
         success: false,
         error: "Unauthorized: Vous devez être connecté pour rejeter un document.",
       };
     }
 
-    if (session.role !== "SUPER_ADMIN" && session.role !== "MODERATOR") {
+    if (!perms.canReject) {
       return {
         success: false,
-        error: "Unauthorized: Vos permissions actuelles ne vous permettent pas de rejeter ce document.",
+        error: "Accès refusé : Votre compte n'a pas la permission de rejeter des documents.",
       };
     }
 
@@ -42,23 +45,33 @@ export async function rejectDocument(
       };
     }
 
-    // Update document status with minimal payload selection
+    const trimmedReason = (reason || "").trim();
+    if (trimmedReason.length < 3) {
+      return {
+        success: false,
+        error: "Veuillez saisir un motif de rejet clair (au moins 3 caractères).",
+      };
+    }
+
+    const scopeCheck = await verifyDocumentScope(perms, documentId);
+    if (!scopeCheck.ok) {
+      return { success: false, error: scopeCheck.error };
+    }
+
     const updatedDoc = await prisma.document.update({
       where: { id: documentId },
-      data: { status: "REJECTED" },
+      data: {
+        status: "REJECTED",
+        rejectionReason: trimmedReason.slice(0, 600),
+        rejectedBy: perms.username,
+        remarkReason: null,
+        remarkBy: null,
+        remarkAt: null,
+      },
       select: { id: true, title: true },
     });
 
-    // Revalidate paths and cache tags
-    try {
-      revalidatePath("/");
-      revalidatePath("/admin");
-      revalidatePath("/documents");
-      revalidatePath("/faculties");
-      revalidateTag("documents", "default");
-    } catch {
-      // Ignore cache context warning
-    }
+    revalidateDocumentCaches(documentId);
 
     return {
       success: true,

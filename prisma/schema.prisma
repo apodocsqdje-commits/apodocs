@@ -47,10 +47,15 @@ model Document {
   createdAt     DateTime
   likes         Int       @default(0)
   fileHash      String?
-  realName      String
-  authorName    String?
-  uploaderToken String?
-  subject       Subject   @relation(fields: [subjectId], references: [id])
+  realName        String
+  authorName      String?
+  uploaderToken   String?
+  rejectionReason String?
+  rejectedBy      String?
+  remarkReason    String?
+  remarkBy        String?
+  remarkAt        DateTime?
+  subject         Subject   @relation(fields: [subjectId], references: [id])
 
   @@index([status, createdAt(sort: Desc)])
   @@index([status, type])
@@ -62,11 +67,32 @@ model Document {
 }
 
 model Admin {
-  id        String   @id @default(cuid())
-  username  String   @unique
-  password  String
-  role      String   @default("MODERATOR")
-  createdAt DateTime @default(now())
+  id               String   @id @default(cuid())
+  username         String   @unique
+  password         String
+  role             String   @default("MODERATOR")
+  allFaculties     Boolean  @default(true)
+  allowedFaculties String[] @default([])
+  canApprove       Boolean  @default(true)
+  canReject        Boolean  @default(true)
+  canDelete        Boolean  @default(false)
+  canFlag          Boolean  @default(true)
+  canEnhance       Boolean  @default(false)
+  createdAt        DateTime @default(now())
+}
+
+model DeletionLog {
+  id            String   @id @default(cuid())
+  documentId    String
+  title         String
+  faculty       String?
+  authorName    String?
+  reason        String
+  deletedBy     String
+  deletedByRole String
+  createdAt     DateTime @default(now())
+
+  @@index([createdAt(sort: Desc)])
 }
 
 enum DocType {

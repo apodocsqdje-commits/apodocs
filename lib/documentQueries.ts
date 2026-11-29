@@ -20,6 +20,8 @@ export type DocumentRow = {
   fileUrl: string;
   status: string;
   authorName: string | null;
+  rejectionReason?: string | null;
+  rejectedBy?: string | null;
   likes: number;
   createdAt: Date;
   subjectName: string;
@@ -52,6 +54,8 @@ const DOCUMENT_COLUMNS = `
   d."fileUrl" AS "fileUrl",
   d.status::text AS "status",
   d."authorName" AS "authorName",
+  d."rejectionReason" AS "rejectionReason",
+  d."rejectedBy" AS "rejectedBy",
   d.likes,
   d."createdAt" AS "createdAt",
   s.name AS "subjectName",
@@ -80,6 +84,8 @@ export function mapDocumentRow(row: DocumentRow): DocumentCardItem {
     fileUrl: row.fileUrl,
     status: row.status,
     authorName: row.authorName,
+    rejectionReason: row.rejectionReason ?? null,
+    rejectedBy: row.rejectedBy ?? null,
     likes: row.likes,
     createdAt: row.createdAt,
     subject: {

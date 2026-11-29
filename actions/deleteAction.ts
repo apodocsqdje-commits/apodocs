@@ -1,64 +1,12 @@
 "use server";
 
-import { v2 as cloudinary } from "cloudinary";
 import { prisma } from "@/lib/prisma";
-import { getSession } from "@/lib/auth";
-import { revalidatePath, revalidateTag } from "next/cache";
-
-// Configure Cloudinary using global environment variables
-if (process.env.CLOUDINARY_URL) {
-  cloudinary.config({
-    cloudinary_url: process.env.CLOUDINARY_URL,
-    secure: true,
-  });
-} else {
-  cloudinary.config({
-    cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-    api_key: process.env.CLOUDINARY_API_KEY,
-    api_secret: process.env.CLOUDINARY_API_SECRET,
-    secure: true,
-  });
-}
-
-/**
- * Extracts the Cloudinary public_id from a Cloudinary URL.
- * Handles both raw assets (e.g. PDFs preserving extension in public_id)
- * and image/auto assets (with or without version and extension).
- */
-function extractCloudinaryPublicId(url: string): string | null {
-  if (!url || typeof url !== "string" || !url.includes("res.cloudinary.com")) {
-    return null;
-  }
-
-  try {
-    // Cloudinary URL format:
-    // https://res.cloudinary.com/<cloud>/<resource_type>/upload/(v<version>/)?<public_id>
-    const uploadParts = url.split(/\/upload\//);
-    if (uploadParts.length < 2) {
-      return null;
-    }
-
-    // Isolate path following /upload/
-    let pathAfterUpload = uploadParts[1];
-
-    // Strip URL query parameters or anchor tags
-    pathAfterUpload = pathAfterUpload.split("?")[0].split("#")[0];
-
-    // Split path into segments
-    const segments = pathAfterUpload.split("/");
-
-    // If first segment is a version string (e.g. v1793056220), remove it
-    if (segments.length > 0 && /^v\d+$/.test(segments[0])) {
-      segments.shift();
-    }
-
-    const publicId = segments.join("/");
-    return publicId ? decodeURIComponent(publicId) : null;
-  } catch (error) {
-    console.error("Erreur lors de l'extraction du public_id Cloudinary:", error);
-    return null;
-  }
-}
+import {
+  getCurrentAdminPermissions,
+  revalidateDocumentCaches,
+  verifyDocumentScope,
+} from "@/lib/adminPermissions";
+import { destroyCloudinaryAsset } from "@/lib/cloudinaryServer";
 
 export type DeleteActionResult = {
   success: boolean;
@@ -67,29 +15,29 @@ export type DeleteActionResult = {
 };
 
 /**
- * Server Action: Deletes a document from Cloudinary and the database.
- * @param id The database document UUID
- * @param cloudinaryUrl The fileUrl stored in the database
+ * Server Action: Deletes a document from Cloudinary and PostgreSQL, saving an audit log.
+ * Requires SUPER_ADMIN or MODERATOR with canDelete + faculty access (moderators must supply a reason).
  */
 export async function deleteDocument(
   id: string,
-  cloudinaryUrl: string
+  cloudinaryUrl: string,
+  reason?: string
 ): Promise<DeleteActionResult> {
   try {
-    // Step 6: Security Verification - Read session cookie first
-    const session = await getSession();
+    const perms = await getCurrentAdminPermissions();
 
-    if (!session) {
+    if (!perms) {
       return {
         success: false,
         error: "Unauthorized: Vous devez être connecté pour supprimer un document.",
       };
     }
 
-    if (session.role !== "SUPER_ADMIN") {
+    if (!perms.canDelete) {
       return {
         success: false,
-        error: "Unauthorized: Seul un SUPER_ADMIN peut supprimer des documents.",
+        error:
+          "Accès refusé : Votre compte n'est pas autorisé à supprimer directement des documents. Utilisez l'option de signalement/remarque.",
       };
     }
 
@@ -97,58 +45,40 @@ export async function deleteDocument(
       return { success: false, error: "L'identifiant du document est requis." };
     }
 
-    // Step 5: Extract public_id from Cloudinary URL
-    const publicId = extractCloudinaryPublicId(cloudinaryUrl);
-
-    if (publicId) {
-      try {
-        console.log(`[Cloudinary Destroy] Attempting deletion with resource_type: "raw" for: ${publicId}`);
-        // First try destroying as 'raw' (used for PDFs and documents)
-        let destroyResult = await cloudinary.uploader.destroy(publicId, {
-          resource_type: "raw",
-        });
-
-        // If not found or failed, try image resource_type (with & without extension)
-        if (destroyResult.result !== "ok") {
-          console.log(`[Cloudinary Destroy] Raw returned '${destroyResult.result}'. Retrying with resource_type: "image"...`);
-          
-          const publicIdWithoutExt = publicId.replace(/\.[^/.]+$/, "");
-          destroyResult = await cloudinary.uploader.destroy(publicIdWithoutExt, {
-            resource_type: "image",
-          });
-
-          if (destroyResult.result !== "ok") {
-            destroyResult = await cloudinary.uploader.destroy(publicId, {
-              resource_type: "image",
-            });
-          }
-        }
-
-        console.log("[Cloudinary Destroy] Final result:", destroyResult);
-      } catch (cloudError) {
-        // Log warning but proceed with DB deletion so records don't stay orphaned
-        console.warn("[Cloudinary Destroy] Warning during cloud deletion:", cloudError);
-      }
-    } else {
-      console.log(`[Cloudinary Destroy] URL is not a Cloudinary resource or public_id could not be extracted: ${cloudinaryUrl}`);
+    const trimmedReason = (reason || "").trim();
+    if (perms.role === "MODERATOR" && trimmedReason.length < 3) {
+      return {
+        success: false,
+        error: "Veuillez préciser la raison de la suppression (au moins 3 caractères).",
+      };
     }
 
-    // Remove the record from the Prisma database with minimal payload selection
+    const scopeCheck = await verifyDocumentScope(perms, id);
+    if (!scopeCheck.ok) {
+      return { success: false, error: scopeCheck.error };
+    }
+
+    const targetUrl = scopeCheck.document.fileUrl || cloudinaryUrl;
+    await destroyCloudinaryAsset(targetUrl);
+
     await prisma.document.delete({
       where: { id },
       select: { id: true },
     });
 
-    // Revalidate paths and cache tags
-    try {
-      revalidatePath("/");
-      revalidatePath("/admin");
-      revalidatePath("/documents");
-      revalidatePath("/faculties");
-      revalidateTag("documents", "default");
-    } catch {
-      // Ignore cache context warning
-    }
+    await prisma.deletionLog.create({
+      data: {
+        documentId: id,
+        title: scopeCheck.document.title,
+        faculty: scopeCheck.document.facultyAcronym,
+        authorName: scopeCheck.document.authorName,
+        reason: (trimmedReason || "Suppression par l'administrateur").slice(0, 600),
+        deletedBy: perms.username,
+        deletedByRole: perms.role,
+      },
+    });
+
+    revalidateDocumentCaches(id);
 
     return {
       success: true,

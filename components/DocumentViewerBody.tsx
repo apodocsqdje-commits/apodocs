@@ -1,45 +1,63 @@
 "use client";
 
 import { useState } from "react";
-import { useI18n } from "@/lib/i18nContext";
+import { ZoomIn, ZoomOut } from "lucide-react";
+import PdfCanvasViewer from "./PdfCanvasViewer";
 
 export default function DocumentViewerBody({
   fileUrl,
   title,
   isImage,
+  isFullscreen = false,
 }: {
   fileUrl: string;
   title: string;
   isImage: boolean;
+  isFullscreen?: boolean;
 }) {
-  const [loading, setLoading] = useState(true);
-  const { t } = useI18n();
+  const [zoomed, setZoomed] = useState(false);
 
   return (
-    <main className="flex-grow overflow-auto flex items-center justify-center bg-slate-200/50 p-3 sm:p-6 md:p-8 relative">
+    <main
+      className={`flex-grow overflow-auto flex items-center justify-center relative ${
+        isFullscreen ? "bg-slate-950 p-1 sm:p-3" : "bg-slate-200/50 p-2 sm:p-5"
+      }`}
+    >
       {isImage ? (
-        <img
-          src={fileUrl}
-          alt={title}
-          className="w-auto h-auto max-w-[95%] sm:max-w-[70%] max-h-[85vh] object-contain shadow-md rounded-xl border border-gray-200 bg-white"
-        />
-      ) : (
-        <div className="w-full sm:w-[85%] max-w-4xl h-[85vh] relative rounded-xl shadow-md border border-gray-300 bg-white overflow-hidden">
-          {loading && (
-            <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-white">
-              <div className="w-10 h-10 border-3 border-blue-600 border-t-transparent rounded-full animate-spin" />
-              <p className="text-xs font-semibold text-gray-700 animate-pulse">
-                {t("documentViewer.loading", "Chargement du document...")}
-              </p>
-            </div>
-          )}
-          <iframe
+        <div className="relative flex items-center justify-center w-full h-full">
+          <img
             src={fileUrl}
-            className="w-full h-full"
-            title={title}
-            allow="fullscreen"
-            onLoad={() => setLoading(false)}
+            alt={title}
+            onClick={() => setZoomed((z) => !z)}
+            className={`object-contain shadow-md rounded-xl border transition-transform duration-200 cursor-zoom-in ${
+              isFullscreen
+                ? zoomed
+                  ? "w-auto h-auto max-w-none max-h-none cursor-zoom-out border-white/10"
+                  : "max-w-full max-h-full border-white/10"
+                : zoomed
+                  ? "w-auto h-auto max-w-none max-h-none cursor-zoom-out border-gray-200 bg-white"
+                  : "w-auto h-auto max-w-[95%] sm:max-w-[82%] max-h-[82vh] border-gray-200 bg-white"
+            }`}
           />
+
+          <button
+            type="button"
+            onClick={() => setZoomed((z) => !z)}
+            className="fixed bottom-4 right-4 z-20 inline-flex items-center gap-1.5 px-3 py-2 rounded-full bg-black/70 hover:bg-black/85 text-white text-xs font-semibold backdrop-blur-sm shadow-lg cursor-pointer"
+          >
+            {zoomed ? <ZoomOut className="w-4 h-4" /> : <ZoomIn className="w-4 h-4" />}
+            <span>{zoomed ? "100%" : "Zoom"}</span>
+          </button>
+        </div>
+      ) : (
+        <div
+          className={`relative overflow-hidden ${
+            isFullscreen
+              ? "w-full h-full rounded-lg"
+              : "w-full sm:w-[92%] max-w-5xl h-[82vh] rounded-xl shadow-md border border-gray-300"
+          }`}
+        >
+          <PdfCanvasViewer url={fileUrl} dark={isFullscreen} />
         </div>
       )}
     </main>

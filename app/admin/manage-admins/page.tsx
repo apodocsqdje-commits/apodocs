@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { getSession } from "@/lib/auth";
+import { getCurrentAdminPermissions } from "@/lib/adminPermissions";
 import { prisma } from "@/lib/prisma";
 import AdminSidebarLayout from "@/components/AdminSidebarLayout";
 import CreateModeratorForm from "@/components/CreateModeratorForm";
 import RevokeModeratorButton from "@/components/RevokeModeratorButton";
+import EditModeratorPermissionsButton from "@/components/EditModeratorPermissionsButton";
 import {
   ShieldCheck,
   Users,
@@ -16,11 +17,9 @@ import {
   ExternalLink,
 } from "lucide-react";
 
-
-
 export const metadata = {
   title: "Gestion des Modérateurs | ApoDocs Admin",
-  description: "Espace SUPER_ADMIN pour gérer et révoquer les accès des modérateurs.",
+  description: "Espace SUPER_ADMIN pour gérer les facultés et permissions des modérateurs.",
 };
 
 function formatAdminDate(date: Date): string {
@@ -38,28 +37,36 @@ function formatAdminDate(date: Date): string {
 export const dynamic = "force-dynamic";
 
 export default async function ManageAdminsPage() {
-  const session = await getSession();
+  const perms = await getCurrentAdminPermissions();
 
-  if (!session) {
+  if (!perms) {
     redirect("/admin/login");
   }
 
-  if (session.role !== "SUPER_ADMIN") {
+  if (perms.role !== "SUPER_ADMIN") {
     redirect("/admin");
   }
 
-  // Fetch all admins and counts in parallel
-  const [admins, pendingCount, totalDocuments] = await Promise.all([
+  const [admins, faculties, pendingCount, totalDocuments] = await Promise.all([
     prisma.admin.findMany({
-      orderBy: {
-        createdAt: "desc",
-      },
+      orderBy: { createdAt: "desc" },
       select: {
         id: true,
         username: true,
         role: true,
+        allFaculties: true,
+        allowedFaculties: true,
+        canApprove: true,
+        canReject: true,
+        canDelete: true,
+        canFlag: true,
+        canEnhance: true,
         createdAt: true,
       },
+    }),
+    prisma.faculty.findMany({
+      orderBy: { acronym: "asc" },
+      select: { id: true, name: true, acronym: true },
     }),
     prisma.document.count({ where: { status: "PENDING" } }),
     prisma.document.count(),
@@ -71,15 +78,14 @@ export default async function ManageAdminsPage() {
   return (
     <AdminSidebarLayout
       user={{
-        username: session.username,
-        role: session.role,
+        username: perms.username,
+        role: perms.role,
       }}
       pendingCount={pendingCount}
       totalCount={totalDocuments}
       moderatorCount={moderatorCount}
     >
       <div className="p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto space-y-6">
-        {/* Navigation & Header */}
         <div>
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-gray-200/80">
             <div>
@@ -101,7 +107,7 @@ export default async function ManageAdminsPage() {
                 Gestion des Modérateurs
               </h1>
               <p className="mt-1 text-xs sm:text-sm text-gray-600">
-                Créez de nouveaux comptes modérateurs pour le campus ou révoquez les accès existants.
+                Définissez les facultés attribuées et les actions autorisées avant de créer ou modifier chaque modérateur.
               </p>
             </div>
 
@@ -117,7 +123,6 @@ export default async function ManageAdminsPage() {
             </div>
           </div>
 
-          {/* Quick Metrics */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-6">
             <div className="bg-white p-5 rounded-2xl border border-gray-200 shadow-xs flex items-center justify-between">
               <div>
@@ -125,7 +130,9 @@ export default async function ManageAdminsPage() {
                   Modérateurs Actifs
                 </p>
                 <p className="text-2xl font-bold text-gray-900 mt-1">{moderatorCount}</p>
-                <p className="text-xs text-gray-400 mt-0.5">Rôle MODERATOR (Approbation & Rejet)</p>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  Permissions par faculté & actions configurables
+                </p>
               </div>
               <div className="w-12 h-12 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center border border-blue-100">
                 <Users className="w-6 h-6" />
@@ -138,7 +145,9 @@ export default async function ManageAdminsPage() {
                   Super Administrateurs
                 </p>
                 <p className="text-2xl font-bold text-purple-700 mt-1">{superAdminCount}</p>
-                <p className="text-xs text-gray-400 mt-0.5">Accès total (Suppression & Gestion)</p>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  Contrôle total, validation finale et gestion des rôles
+                </p>
               </div>
               <div className="w-12 h-12 bg-purple-50 text-purple-600 rounded-xl flex items-center justify-center border border-purple-100">
                 <Shield className="w-6 h-6" />
@@ -148,7 +157,7 @@ export default async function ManageAdminsPage() {
         </div>
 
         {/* Section 1: Create New Moderator Form */}
-        <div className="bg-white rounded-2xl border border-gray-200 shadow-xs p-6">
+        <div className="bg-white rounded-2xl border border-gray-200 shadow-xs p-5 sm:p-6">
           <div className="flex items-center gap-2 mb-4 pb-3 border-b border-gray-100">
             <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
               <UserCheck className="w-4 h-4" />
@@ -158,12 +167,12 @@ export default async function ManageAdminsPage() {
                 Ajouter un nouveau Modérateur
               </h2>
               <p className="text-xs text-gray-500">
-                Le compte modérateur pourra examiner, approuver et rejeter les documents soumis par les étudiants.
+                Choisissez ses facultés (une, plusieurs ou toutes) et ses autorisations exactes avant la création.
               </p>
             </div>
           </div>
 
-          <CreateModeratorForm />
+          <CreateModeratorForm faculties={faculties} />
         </div>
 
         {/* Section 2: List of Existing Admins & Moderators */}
@@ -174,7 +183,7 @@ export default async function ManageAdminsPage() {
                 Comptes Administrateurs & Modérateurs
               </h2>
               <p className="text-xs text-gray-500">
-                Liste complète des utilisateurs autorisés à modérer le contenu académique.
+                Gérez le périmètre facultaire et les privilèges de chaque compte.
               </p>
             </div>
             <div className="text-xs font-medium text-gray-500 bg-white px-3 py-1.5 rounded-lg border border-gray-200">
@@ -186,31 +195,21 @@ export default async function ManageAdminsPage() {
             <table className="min-w-full divide-y divide-gray-200 text-left text-sm">
               <thead>
                 <tr className="bg-gray-50/75 text-gray-600 uppercase text-[11px] font-semibold tracking-wider">
-                  <th scope="col" className="px-6 py-3.5">
-                    Utilisateur
-                  </th>
-                  <th scope="col" className="px-6 py-3.5">
-                    Rôle
-                  </th>
-                  <th scope="col" className="px-6 py-3.5">
-                    Date de création
-                  </th>
-                  <th scope="col" className="px-6 py-3.5 text-right">
-                    Actions
-                  </th>
+                  <th scope="col" className="px-5 py-3.5">Utilisateur</th>
+                  <th scope="col" className="px-5 py-3.5">Rôle & Facultés</th>
+                  <th scope="col" className="px-5 py-3.5">Permissions</th>
+                  <th scope="col" className="px-5 py-3.5">Créé le</th>
+                  <th scope="col" className="px-5 py-3.5 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 bg-white">
                 {admins.map((adm) => {
-                  const isCurrentSession = adm.id === session.id;
+                  const isCurrentSession = adm.id === perms.id;
                   const isSuperAdminRole = adm.role === "SUPER_ADMIN";
 
                   return (
-                    <tr
-                      key={adm.id}
-                      className="hover:bg-blue-50/30 transition-colors"
-                    >
-                      <td className="px-6 py-4 whitespace-nowrap">
+                    <tr key={adm.id} className="hover:bg-blue-50/30 transition-colors">
+                      <td className="px-5 py-4 whitespace-nowrap">
                         <div className="flex items-center gap-3">
                           <div
                             className={`w-9 h-9 rounded-xl flex items-center justify-center font-bold text-xs ${
@@ -222,9 +221,7 @@ export default async function ManageAdminsPage() {
                             {adm.username.slice(0, 2).toUpperCase()}
                           </div>
                           <div>
-                            <p className="font-semibold text-gray-900 text-sm">
-                              {adm.username}
-                            </p>
+                            <p className="font-semibold text-gray-900 text-sm">{adm.username}</p>
                             <span className="text-[11px] text-gray-400 font-mono">
                               ID: {adm.id.slice(0, 8)}...
                             </span>
@@ -232,33 +229,101 @@ export default async function ManageAdminsPage() {
                         </div>
                       </td>
 
-                      <td className="px-6 py-4 whitespace-nowrap">
+                      <td className="px-5 py-4">
+                        <div className="space-y-1.5">
+                          {isSuperAdminRole ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200">
+                              <Shield className="w-3.5 h-3.5" />
+                              SUPER_ADMIN
+                            </span>
+                          ) : (
+                            <>
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+                                <Lock className="w-3 h-3" />
+                                MODERATOR
+                              </span>
+                              <div className="flex flex-wrap gap-1">
+                                {adm.allFaculties ? (
+                                  <span className="px-2 py-0.5 rounded bg-gray-100 text-gray-700 text-[10px] font-semibold">
+                                    Toutes les facultés
+                                  </span>
+                                ) : adm.allowedFaculties.length > 0 ? (
+                                  adm.allowedFaculties.map((fac) => (
+                                    <span
+                                      key={fac}
+                                      className="px-2 py-0.5 rounded bg-sky-50 border border-sky-200 text-sky-800 text-[10px] font-bold"
+                                    >
+                                      {fac}
+                                    </span>
+                                  ))
+                                ) : (
+                                  <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-700 text-[10px] font-semibold">
+                                    Aucune faculté
+                                  </span>
+                                )}
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      </td>
+
+                      <td className="px-5 py-4">
                         {isSuperAdminRole ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200">
-                            <Shield className="w-3.5 h-3.5" />
-                            SUPER_ADMIN
+                          <span className="text-xs font-semibold text-purple-700">
+                            Accès complet illimité
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
-                            <Lock className="w-3.5 h-3.5" />
-                            MODERATOR
-                          </span>
+                          <div className="flex flex-wrap gap-1 max-w-xs">
+                            {adm.canApprove && (
+                              <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                Approuver
+                              </span>
+                            )}
+                            {adm.canReject && (
+                              <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+                                Rejeter
+                              </span>
+                            )}
+                            {adm.canDelete && (
+                              <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-red-100 text-red-800 border border-red-200">
+                                Supprimer
+                              </span>
+                            )}
+                            {adm.canFlag && (
+                              <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                                Remarque
+                              </span>
+                            )}
+                            {adm.canEnhance && (
+                              <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                Qualité
+                              </span>
+                            )}
+                          </div>
                         )}
                       </td>
 
-                      <td className="px-6 py-4 whitespace-nowrap text-xs text-gray-500">
+                      <td className="px-5 py-4 whitespace-nowrap text-xs text-gray-500">
                         <div className="flex items-center gap-1.5">
                           <Calendar className="w-3.5 h-3.5 text-gray-400" />
                           <span>{formatAdminDate(adm.createdAt)}</span>
                         </div>
                       </td>
 
-                      <td className="px-6 py-4 whitespace-nowrap text-right">
-                        <RevokeModeratorButton
-                          adminId={adm.id}
-                          username={adm.username}
-                          isSelf={isCurrentSession}
-                        />
+                      <td className="px-5 py-4 whitespace-nowrap text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          {!isSuperAdminRole && (
+                            <EditModeratorPermissionsButton
+                              admin={adm}
+                              faculties={faculties}
+                            />
+                          )}
+                          <RevokeModeratorButton
+                            adminId={adm.id}
+                            username={adm.username}
+                            isSelf={isCurrentSession}
+                          />
+                        </div>
                       </td>
                     </tr>
                   );

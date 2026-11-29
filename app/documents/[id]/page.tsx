@@ -1,8 +1,7 @@
 import { notFound } from "next/navigation";
 import { unstable_cache } from "next/cache";
 import { getDocumentByIdRaw } from "@/lib/documentQueries";
-import DocumentViewerHeader from "@/components/DocumentViewerHeader";
-import DocumentViewerBody from "@/components/DocumentViewerBody";
+import DocumentViewerShell from "@/components/DocumentViewerShell";
 
 type PageParams = Promise<{
   id: string;
@@ -38,36 +37,32 @@ export default async function DocumentViewerPage({ params }: DocumentViewerPageP
   const department = document.subject?.department;
   const subject = document.subject;
 
-  // Detect image files vs PDFs
-  const isPdf = /\.pdf($|\?)/i.test(document.fileUrl) || document.fileUrl.includes("/raw/upload/");
+  const isPdf =
+    /\.pdf($|\?)/i.test(document.fileUrl) || document.fileUrl.includes("/raw/upload/");
   const isImage =
     !isPdf &&
     (/\.(png|jpe?g|webp|gif|svg)($|\?)/i.test(document.fileUrl) ||
       document.fileUrl.includes("/image/upload/"));
 
-  return (
-    <div className="h-screen flex flex-col overflow-hidden bg-gray-50 font-sans">
-      <DocumentViewerHeader
-        document={{
-          id: document.id,
-          title: document.title,
-          type: document.type,
-          fileUrl: document.fileUrl,
-          likes: document.likes || 0,
-          authorName: document.authorName,
-          createdAt: document.createdAt,
-          facultyAcronym: faculty?.acronym,
-          departmentName: department?.name,
-          subjectName: subject?.name,
-          semester: subject?.semester,
-        }}
-      />
+  const viewerUrl = isPdf ? `/api/documents/${document.id}/download?inline=1` : document.fileUrl;
 
-      <DocumentViewerBody
-        fileUrl={isPdf ? `/api/documents/${document.id}/download?inline=1` : document.fileUrl}
-        title={document.title}
-        isImage={isImage}
-      />
-    </div>
+  return (
+    <DocumentViewerShell
+      document={{
+        id: document.id,
+        title: document.title,
+        type: document.type,
+        fileUrl: document.fileUrl,
+        likes: document.likes || 0,
+        authorName: document.authorName,
+        createdAt: document.createdAt,
+        facultyAcronym: faculty?.acronym,
+        departmentName: department?.name,
+        subjectName: subject?.name,
+        semester: subject?.semester,
+      }}
+      viewerUrl={viewerUrl}
+      isImage={isImage}
+    />
   );
 }

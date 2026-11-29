@@ -1,8 +1,11 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
-import { getSession } from "@/lib/auth";
-import { revalidatePath, revalidateTag } from "next/cache";
+import {
+  getCurrentAdminPermissions,
+  revalidateDocumentCaches,
+  verifyDocumentScope,
+} from "@/lib/adminPermissions";
 
 export type ApproveActionResult = {
   success: boolean;
@@ -11,27 +14,26 @@ export type ApproveActionResult = {
 };
 
 /**
- * Server Action: Approves a pending document.
- * Authorized for both SUPER_ADMIN and MODERATOR roles.
- * Optimized with narrow field selection and cache revalidation.
+ * Server Action: Approves a pending/rejected document.
+ * Requires SUPER_ADMIN or MODERATOR with canApprove + faculty access.
  */
 export async function approveDocument(
   documentId: string
 ): Promise<ApproveActionResult> {
   try {
-    const session = await getSession();
+    const perms = await getCurrentAdminPermissions();
 
-    if (!session) {
+    if (!perms) {
       return {
         success: false,
         error: "Unauthorized: Vous devez être connecté pour approuver un document.",
       };
     }
 
-    if (session.role !== "SUPER_ADMIN" && session.role !== "MODERATOR") {
+    if (!perms.canApprove) {
       return {
         success: false,
-        error: "Unauthorized: Vos permissions actuelles ne vous permettent pas d'approuver ce document.",
+        error: "Accès refusé : Votre compte n'a pas la permission d'approuver des documents.",
       };
     }
 
@@ -42,23 +44,25 @@ export async function approveDocument(
       };
     }
 
-    // Update document status with minimal payload selection
+    const scopeCheck = await verifyDocumentScope(perms, documentId);
+    if (!scopeCheck.ok) {
+      return { success: false, error: scopeCheck.error };
+    }
+
     const updatedDoc = await prisma.document.update({
       where: { id: documentId },
-      data: { status: "APPROVED" },
+      data: {
+        status: "APPROVED",
+        rejectionReason: null,
+        rejectedBy: null,
+        remarkReason: null,
+        remarkBy: null,
+        remarkAt: null,
+      },
       select: { id: true, title: true },
     });
 
-    // Revalidate paths and cache tags
-    try {
-      revalidatePath("/");
-      revalidatePath("/admin");
-      revalidatePath("/documents");
-      revalidatePath("/faculties");
-      revalidateTag("documents", "default");
-    } catch {
-      // Ignore cache context warning
-    }
+    revalidateDocumentCaches(documentId);
 
     return {
       success: true,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useEffect } from "react";
 import { loginAdmin, AuthActionResult } from "@/actions/authAction";
 import { ShieldCheck, Lock, User, ArrowRight, Loader2, AlertCircle } from "lucide-react";
 
@@ -9,6 +9,12 @@ export default function AdminLoginForm() {
     loginAdmin,
     null
   );
+
+  useEffect(() => {
+    if (state?.success) {
+      window.location.assign("/admin");
+    }
+  }, [state?.success]);
 
   return (
     <form action={formAction} className="space-y-5">
@@ -23,11 +29,6 @@ export default function AdminLoginForm() {
         <div className="flex items-center gap-2 p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs sm:text-sm">
           <ShieldCheck className="w-4 h-4 shrink-0 text-emerald-600" />
           <span>Connexion réussie ! Redirection en cours...</span>
-          <script
-            dangerouslySetInnerHTML={{
-              __html: `window.location.href = "/admin";`,
-            }}
-          />
         </div>
       )}
 

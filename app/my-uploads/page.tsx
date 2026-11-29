@@ -9,11 +9,13 @@ import DocumentPreviewModal, {
   PreviewDocumentData,
 } from "@/components/DocumentPreviewModal";
 import LikeButton from "@/components/LikeButton";
+import type { DocumentCardItem } from "@/components/DocumentCard";
 import {
   UploadCloud,
   Clock,
   CheckCircle2,
   XCircle,
+  AlertCircle,
   FileText,
   Eye,
   RefreshCw,
@@ -27,7 +29,7 @@ import {
 } from "lucide-react";
 
 export default function MyUploadsPage() {
-  const [uploads, setUploads] = useState<any[]>([]);
+  const [uploads, setUploads] = useState<DocumentCardItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [selectedDoc, setSelectedDoc] = useState<PreviewDocumentData | null>(null);
@@ -76,7 +78,10 @@ export default function MyUploadsPage() {
   };
 
   useEffect(() => {
-    fetchUploads();
+    const timer = window.setTimeout(() => {
+      void fetchUploads();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, []);
 
   const handleCopyToken = () => {
@@ -367,6 +372,8 @@ export default function MyUploadsPage() {
                           fileUrl: doc.fileUrl,
                           status: doc.status,
                           authorName: doc.authorName,
+                          rejectionReason: doc.rejectionReason,
+                          rejectedBy: doc.rejectedBy,
                           likes: doc.likes,
                           createdAt: doc.createdAt,
                           facultyAcronym: faculty?.acronym,
@@ -394,6 +401,18 @@ export default function MyUploadsPage() {
                         <span>{new Date(doc.createdAt).toLocaleDateString()}</span>
                       </p>
                     </div>
+
+                    {isRejected && doc.rejectionReason && (
+                      <div className="mt-3 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-start gap-2">
+                        <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                        <div>
+                          <span className="font-bold block">
+                            {t("myuploads.rejection_reason_label", "Motif du rejet :")}
+                          </span>
+                          <p className="text-[11px] leading-snug mt-0.5">{doc.rejectionReason}</p>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Actions footer */}
@@ -411,6 +430,8 @@ export default function MyUploadsPage() {
                             fileUrl: doc.fileUrl,
                             status: doc.status,
                             authorName: doc.authorName,
+                            rejectionReason: doc.rejectionReason,
+                            rejectedBy: doc.rejectedBy,
                             likes: doc.likes,
                             createdAt: doc.createdAt,
                             facultyAcronym: faculty?.acronym,

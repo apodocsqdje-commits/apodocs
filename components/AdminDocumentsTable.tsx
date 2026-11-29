@@ -10,30 +10,29 @@ import {
   Eye,
   CheckCircle2,
   Clock,
-  Sparkles,
   Search,
-  Filter,
   X,
   ChevronLeft,
   ChevronRight,
   Heart,
-  Building2,
-  ArrowUpDown,
-  BookOpen,
-  GraduationCap,
-  Layers,
   Download,
   XCircle,
   Trash2,
   CheckSquare,
   Square,
   Loader2,
-  Check,
+  Flag,
+  AlertCircle,
 } from "lucide-react";
 import ApproveButton from "./ApproveButton";
 import RejectButton from "./RejectButton";
 import DeleteButton from "./DeleteButton";
+import FlagButton from "./FlagButton";
+import EnhanceQualityButton from "./EnhanceQualityButton";
+import ModerationReasonModal from "./ModerationReasonModal";
+import { DismissRemarkButton } from "./SuperAdminRemarkActions";
 import DocumentPreviewModal, { PreviewDocumentData } from "./DocumentPreviewModal";
+import type { AdminPermissions } from "@/lib/adminPermissions";
 import {
   bulkApproveDocuments,
   bulkRejectDocuments,
@@ -50,6 +49,11 @@ export type AdminDocItem = {
   authorName: string | null;
   likes: number;
   createdAt: string | Date;
+  rejectionReason?: string | null;
+  rejectedBy?: string | null;
+  remarkReason?: string | null;
+  remarkBy?: string | null;
+  remarkAt?: string | Date | null;
   subject?: {
     name: string;
     semester: number;
@@ -63,10 +67,16 @@ export type AdminDocItem = {
   } | null;
 };
 
+interface FacultySummary {
+  id: string;
+  name: string;
+  acronym: string;
+}
+
 interface AdminDocumentsTableProps {
   documents: AdminDocItem[];
-  isSuperAdmin: boolean;
-  isModerator: boolean;
+  permissions: AdminPermissions;
+  visibleFaculties: FacultySummary[];
 }
 
 function formatDocumentDate(date: Date | string): string {
@@ -115,22 +125,24 @@ const ITEMS_PER_PAGE = 12;
 
 export default function AdminDocumentsTable({
   documents,
-  isSuperAdmin,
-  isModerator,
+  permissions,
+  visibleFaculties,
 }: AdminDocumentsTableProps) {
+  const isSuperAdmin = permissions.role === "SUPER_ADMIN";
   const [selectedDoc, setSelectedDoc] = useState<PreviewDocumentData | null>(null);
 
-  // Filters & Search State
   const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"ALL" | "PENDING" | "APPROVED" | "REJECTED">("ALL");
+  const [statusFilter, setStatusFilter] = useState<
+    "ALL" | "PENDING" | "APPROVED" | "REJECTED" | "FLAGGED"
+  >("ALL");
   const [facultyFilter, setFacultyFilter] = useState<string>("ALL");
   const [typeFilter, setTypeFilter] = useState<string>("ALL");
   const [sortBy, setSortBy] = useState<"newest" | "oldest" | "likes" | "title">("newest");
   const [currentPage, setCurrentPage] = useState(1);
 
-  // Bulk Selection State
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isBulkLoading, setIsBulkLoading] = useState(false);
+  const [bulkModalMode, setBulkModalMode] = useState<"reject" | "delete" | null>(null);
 
   const openPreview = (doc: AdminDocItem) => {
     setSelectedDoc({
@@ -141,6 +153,10 @@ export default function AdminDocumentsTable({
       status: doc.status,
       realName: doc.realName,
       authorName: doc.authorName,
+      rejectionReason: doc.rejectionReason,
+      rejectedBy: doc.rejectedBy,
+      remarkReason: doc.remarkReason,
+      remarkBy: doc.remarkBy,
       likes: doc.likes,
       createdAt: doc.createdAt,
       facultyName: doc.subject?.department?.faculty?.name,
@@ -151,20 +167,20 @@ export default function AdminDocumentsTable({
     });
   };
 
-  // Filtered and Sorted Documents
   const filteredDocuments = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
 
     return documents
       .filter((doc) => {
-        // Search query filter
         if (q) {
           const matchTitle = doc.title.toLowerCase().includes(q);
           const matchRealName = doc.realName?.toLowerCase().includes(q);
           const matchAuthorName = doc.authorName?.toLowerCase().includes(q);
           const matchSubject = doc.subject?.name?.toLowerCase().includes(q);
           const matchDept = doc.subject?.department?.name?.toLowerCase().includes(q);
-          const matchFaculty = doc.subject?.department?.faculty?.acronym?.toLowerCase().includes(q);
+          const matchFaculty = doc.subject?.department?.faculty?.acronym
+            ?.toLowerCase()
+            .includes(q);
           if (
             !matchTitle &&
             !matchRealName &&
@@ -177,12 +193,12 @@ export default function AdminDocumentsTable({
           }
         }
 
-        // Status Filter
-        if (statusFilter !== "ALL" && doc.status !== statusFilter) {
+        if (statusFilter === "FLAGGED") {
+          if (!doc.remarkReason) return false;
+        } else if (statusFilter !== "ALL" && doc.status !== statusFilter) {
           return false;
         }
 
-        // Faculty Filter
         if (
           facultyFilter !== "ALL" &&
           doc.subject?.department?.faculty?.acronym !== facultyFilter
@@ -190,7 +206,6 @@ export default function AdminDocumentsTable({
           return false;
         }
 
-        // Type Filter
         if (typeFilter !== "ALL" && doc.type !== typeFilter) {
           return false;
         }
@@ -214,7 +229,6 @@ export default function AdminDocumentsTable({
       });
   }, [documents, searchQuery, statusFilter, facultyFilter, typeFilter, sortBy]);
 
-  // Pagination calculation
   const totalPages = Math.max(1, Math.ceil(filteredDocuments.length / ITEMS_PER_PAGE));
   const validCurrentPage = Math.min(currentPage, totalPages);
   const paginatedDocuments = useMemo(() => {
@@ -222,7 +236,6 @@ export default function AdminDocumentsTable({
     return filteredDocuments.slice(startIndex, startIndex + ITEMS_PER_PAGE);
   }, [filteredDocuments, validCurrentPage]);
 
-  // Bulk Selection Helpers
   const isAllPaginatedSelected =
     paginatedDocuments.length > 0 &&
     paginatedDocuments.every((d) => selectedIds.includes(d.id));
@@ -243,9 +256,8 @@ export default function AdminDocumentsTable({
     );
   };
 
-  // Bulk Handlers
   const handleBulkApprove = async () => {
-    if (!selectedIds.length) return;
+    if (!selectedIds.length || !permissions.canApprove) return;
     if (
       !window.confirm(
         `Confirmer l'approbation groupée de ${selectedIds.length} document(s) ?`
@@ -269,51 +281,29 @@ export default function AdminDocumentsTable({
     }
   };
 
-  const handleBulkReject = async () => {
-    if (!selectedIds.length) return;
-    if (
-      !window.confirm(
-        `Confirmer le rejet groupé de ${selectedIds.length} document(s) ?`
-      )
-    ) {
-      return;
-    }
+  const handleConfirmBulkModal = async (reason: string) => {
+    if (!selectedIds.length || !bulkModalMode) return;
     setIsBulkLoading(true);
     try {
-      const res = await bulkRejectDocuments(selectedIds);
-      if (res.success) {
-        setSelectedIds([]);
+      if (bulkModalMode === "reject") {
+        const res = await bulkRejectDocuments(selectedIds, reason);
+        if (res.success) {
+          setSelectedIds([]);
+          setBulkModalMode(null);
+        } else {
+          alert(res.error || "Erreur lors du rejet groupé.");
+        }
       } else {
-        alert(res.error || "Erreur lors du rejet groupé.");
-      }
-    } catch (e) {
-      console.error(e);
-      alert("Une erreur inattendue est survenue.");
-    } finally {
-      setIsBulkLoading(false);
-    }
-  };
-
-  const handleBulkDelete = async () => {
-    if (!selectedIds.length) return;
-    if (
-      !window.confirm(
-        `ATTENTION : Vous allez supprimer définitivement ${selectedIds.length} document(s) de Cloudinary et de la base de données. Continuer ?`
-      )
-    ) {
-      return;
-    }
-    setIsBulkLoading(true);
-    try {
-      const itemsToDelete = documents
-        .filter((d) => selectedIds.includes(d.id))
-        .map((d) => ({ id: d.id, fileUrl: d.fileUrl }));
-
-      const res = await bulkDeleteDocuments(itemsToDelete);
-      if (res.success) {
-        setSelectedIds([]);
-      } else {
-        alert(res.error || "Erreur lors de la suppression groupée.");
+        const itemsToDelete = documents
+          .filter((d) => selectedIds.includes(d.id))
+          .map((d) => ({ id: d.id, fileUrl: d.fileUrl }));
+        const res = await bulkDeleteDocuments(itemsToDelete, reason);
+        if (res.success) {
+          setSelectedIds([]);
+          setBulkModalMode(null);
+        } else {
+          alert(res.error || "Erreur lors de la suppression groupée.");
+        }
       }
     } catch (e) {
       console.error(e);
@@ -345,6 +335,8 @@ export default function AdminDocumentsTable({
       "Titre",
       "Type",
       "Statut",
+      "Motif Rejet",
+      "Remarque Moderateur",
       "Faculte",
       "Filiere",
       "Module",
@@ -361,6 +353,8 @@ export default function AdminDocumentsTable({
       `"${(doc.title || "").replace(/"/g, '""')}"`,
       `"${doc.type}"`,
       `"${doc.status}"`,
+      `"${(doc.rejectionReason || "").replace(/"/g, '""')}"`,
+      `"${(doc.remarkReason || "").replace(/"/g, '""')}"`,
       `"${doc.subject?.department?.faculty?.acronym || ""}"`,
       `"${(doc.subject?.department?.name || "").replace(/"/g, '""')}"`,
       `"${(doc.subject?.name || "").replace(/"/g, '""')}"`,
@@ -388,19 +382,17 @@ export default function AdminDocumentsTable({
     document.body.removeChild(link);
   };
 
-  // Status counts for tab badges
   const pendingCount = documents.filter((d) => d.status === "PENDING").length;
   const approvedCount = documents.filter((d) => d.status === "APPROVED").length;
   const rejectedCount = documents.filter((d) => d.status === "REJECTED").length;
+  const flaggedCount = documents.filter((d) => Boolean(d.remarkReason)).length;
 
   return (
     <>
-      {/* Interactive Control & Search Bar */}
+      {/* Control & Search Bar */}
       <div className="p-4 sm:p-5 border-b border-gray-200/90 bg-white">
         <div className="flex flex-col gap-3.5">
-          {/* Top Search + Status Tabs */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-            {/* Search Input */}
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div className="relative flex-1 max-w-md">
               <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
@@ -425,134 +417,162 @@ export default function AdminDocumentsTable({
               )}
             </div>
 
-            {/* Quick Status Tabs (SuperAdmin or when multiple statuses exist) */}
-            {isSuperAdmin && (
-              <div className="flex items-center gap-1.5 p-1 bg-gray-100/80 rounded-xl border border-gray-200/70 self-start md:self-auto overflow-x-auto max-w-full">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setStatusFilter("ALL");
-                    setCurrentPage(1);
-                  }}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
-                    statusFilter === "ALL"
-                      ? "bg-white text-gray-900 shadow-xs"
-                      : "text-gray-600 hover:text-gray-900 hover:bg-white/50"
-                  }`}
-                >
-                  <span>Tous</span>
-                  <span className="px-1.5 py-0.2 rounded-md bg-gray-200/70 text-gray-700 text-[10px]">
-                    {documents.length}
-                  </span>
-                </button>
+            {/* Quick Status Tabs */}
+            <div className="flex items-center gap-1 p-1 bg-gray-100/80 rounded-xl border border-gray-200/70 self-start lg:self-auto overflow-x-auto max-w-full">
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusFilter("ALL");
+                  setCurrentPage(1);
+                }}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                  statusFilter === "ALL"
+                    ? "bg-white text-gray-900 shadow-xs"
+                    : "text-gray-600 hover:text-gray-900 hover:bg-white/50"
+                }`}
+              >
+                <span>Tous</span>
+                <span className="px-1.5 rounded-md bg-gray-200/70 text-gray-700 text-[10px]">
+                  {documents.length}
+                </span>
+              </button>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setStatusFilter("PENDING");
-                    setCurrentPage(1);
-                  }}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
-                    statusFilter === "PENDING"
-                      ? "bg-amber-500 text-white shadow-xs"
-                      : "text-amber-700 hover:bg-amber-50"
-                  }`}
-                >
-                  <Clock className="w-3 h-3" />
-                  <span>En Attente</span>
-                  {pendingCount > 0 && (
-                    <span
-                      className={`px-1.5 py-0.2 rounded-md text-[10px] font-bold ${
-                        statusFilter === "PENDING"
-                          ? "bg-amber-600 text-white"
-                          : "bg-amber-100 text-amber-800"
-                      }`}
-                    >
-                      {pendingCount}
-                    </span>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setStatusFilter("APPROVED");
-                    setCurrentPage(1);
-                  }}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
-                    statusFilter === "APPROVED"
-                      ? "bg-emerald-600 text-white shadow-xs"
-                      : "text-emerald-700 hover:bg-emerald-50"
-                  }`}
-                >
-                  <CheckCircle2 className="w-3 h-3" />
-                  <span>Approuvés</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusFilter("PENDING");
+                  setCurrentPage(1);
+                }}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                  statusFilter === "PENDING"
+                    ? "bg-amber-500 text-white shadow-xs"
+                    : "text-amber-700 hover:bg-amber-50"
+                }`}
+              >
+                <Clock className="w-3 h-3" />
+                <span>Attente</span>
+                {pendingCount > 0 && (
                   <span
-                    className={`px-1.5 py-0.2 rounded-md text-[10px] font-bold ${
-                      statusFilter === "APPROVED"
-                        ? "bg-emerald-700 text-white"
-                        : "bg-emerald-100 text-emerald-800"
+                    className={`px-1.5 rounded-md text-[10px] font-bold ${
+                      statusFilter === "PENDING"
+                        ? "bg-amber-600 text-white"
+                        : "bg-amber-100 text-amber-800"
                     }`}
                   >
-                    {approvedCount}
+                    {pendingCount}
                   </span>
-                </button>
+                )}
+              </button>
 
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusFilter("APPROVED");
+                  setCurrentPage(1);
+                }}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                  statusFilter === "APPROVED"
+                    ? "bg-emerald-600 text-white shadow-xs"
+                    : "text-emerald-700 hover:bg-emerald-50"
+                }`}
+              >
+                <CheckCircle2 className="w-3 h-3" />
+                <span>Approuvés</span>
+                <span
+                  className={`px-1.5 rounded-md text-[10px] font-bold ${
+                    statusFilter === "APPROVED"
+                      ? "bg-emerald-700 text-white"
+                      : "bg-emerald-100 text-emerald-800"
+                  }`}
+                >
+                  {approvedCount}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusFilter("REJECTED");
+                  setCurrentPage(1);
+                }}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                  statusFilter === "REJECTED"
+                    ? "bg-rose-600 text-white shadow-xs"
+                    : "text-rose-700 hover:bg-rose-50"
+                }`}
+              >
+                <XCircle className="w-3 h-3" />
+                <span>Rejetés</span>
+                <span
+                  className={`px-1.5 rounded-md text-[10px] font-bold ${
+                    statusFilter === "REJECTED"
+                      ? "bg-rose-700 text-white"
+                      : "bg-rose-100 text-rose-800"
+                  }`}
+                >
+                  {rejectedCount}
+                </span>
+              </button>
+
+              {(isSuperAdmin || flaggedCount > 0) && (
                 <button
                   type="button"
                   onClick={() => {
-                    setStatusFilter("REJECTED");
+                    setStatusFilter("FLAGGED");
                     setCurrentPage(1);
                   }}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
-                    statusFilter === "REJECTED"
-                      ? "bg-rose-600 text-white shadow-xs"
-                      : "text-rose-700 hover:bg-rose-50"
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                    statusFilter === "FLAGGED"
+                      ? "bg-amber-700 text-white shadow-xs"
+                      : "text-amber-800 hover:bg-amber-50"
                   }`}
                 >
-                  <XCircle className="w-3 h-3" />
-                  <span>Rejetés</span>
-                  {rejectedCount > 0 && (
+                  <Flag className="w-3 h-3" />
+                  <span>Signalés</span>
+                  {flaggedCount > 0 && (
                     <span
-                      className={`px-1.5 py-0.2 rounded-md text-[10px] font-bold ${
-                        statusFilter === "REJECTED"
-                          ? "bg-rose-700 text-white"
-                          : "bg-rose-100 text-rose-800"
+                      className={`px-1.5 rounded-md text-[10px] font-bold ${
+                        statusFilter === "FLAGGED"
+                          ? "bg-amber-800 text-white"
+                          : "bg-amber-200 text-amber-900"
                       }`}
                     >
-                      {rejectedCount}
+                      {flaggedCount}
                     </span>
                   )}
                 </button>
-              </div>
-            )}
+              )}
+            </div>
           </div>
 
-          {/* Secondary Dropdown Filters Row */}
+          {/* Secondary Dropdown Filters */}
           <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-gray-100">
             <div className="flex flex-wrap items-center gap-2">
-              {/* Faculty Filter */}
-              <div className="flex items-center gap-1 text-xs">
-                <span className="text-gray-400 text-[11px] font-medium hidden sm:inline">
-                  Faculté :
-                </span>
-                <select
-                  value={facultyFilter}
-                  onChange={(e) => {
-                    setFacultyFilter(e.target.value);
-                    setCurrentPage(1);
-                  }}
-                  className="px-2.5 py-1.5 rounded-lg border border-gray-200 text-xs font-medium bg-white text-gray-700 hover:border-gray-300 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
-                >
-                  <option value="ALL">Toutes les facultés (4)</option>
-                  <option value="FSAN">FSAN - Sciences Appliquées</option>
-                  <option value="FEGN">FEGN - Économie & Gestion</option>
-                  <option value="FSJPN">FSJPN - Droit & Politiques</option>
-                  <option value="FLLAN">FLLAN - Langues, Lettres & Arts</option>
-                </select>
-              </div>
+              {visibleFaculties.length > 1 && (
+                <div className="flex items-center gap-1 text-xs">
+                  <span className="text-gray-400 text-[11px] font-medium hidden sm:inline">
+                    Faculté :
+                  </span>
+                  <select
+                    value={facultyFilter}
+                    onChange={(e) => {
+                      setFacultyFilter(e.target.value);
+                      setCurrentPage(1);
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg border border-gray-200 text-xs font-medium bg-white text-gray-700 hover:border-gray-300 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
+                  >
+                    <option value="ALL">
+                      Toutes ({visibleFaculties.length})
+                    </option>
+                    {visibleFaculties.map((f) => (
+                      <option key={f.id} value={f.acronym}>
+                        {f.acronym} - {f.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
-              {/* Type Filter */}
               <div className="flex items-center gap-1 text-xs">
                 <span className="text-gray-400 text-[11px] font-medium hidden sm:inline">
                   Type :
@@ -573,14 +593,15 @@ export default function AdminDocumentsTable({
                 </select>
               </div>
 
-              {/* Sort By Filter */}
               <div className="flex items-center gap-1 text-xs">
                 <span className="text-gray-400 text-[11px] font-medium hidden sm:inline">
                   Tri :
                 </span>
                 <select
                   value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as any)}
+                  onChange={(e) =>
+                    setSortBy(e.target.value as "newest" | "oldest" | "likes" | "title")
+                  }
                   className="px-2.5 py-1.5 rounded-lg border border-gray-200 text-xs font-medium bg-white text-gray-700 hover:border-gray-300 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
                 >
                   <option value="newest">Plus récents d&apos;abord</option>
@@ -590,13 +611,11 @@ export default function AdminDocumentsTable({
                 </select>
               </div>
 
-              {/* Reset Filters Pill */}
               {hasActiveFilters && (
                 <button
                   type="button"
                   onClick={resetFilters}
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-600 hover:text-gray-900 text-xs font-medium transition cursor-pointer"
-                  title="Réinitialiser tous les filtres"
                 >
                   <X className="w-3 h-3" />
                   <span>Réinitialiser</span>
@@ -604,14 +623,11 @@ export default function AdminDocumentsTable({
               )}
             </div>
 
-            {/* Results Count Summary & CSV Export */}
             <div className="flex items-center gap-3 self-end sm:self-auto flex-wrap">
               <div className="text-xs text-gray-500">
                 Affichage de{" "}
-                <span className="font-bold text-gray-900">
-                  {filteredDocuments.length}
-                </span>{" "}
-                sur {documents.length} document{documents.length > 1 ? "s" : ""}
+                <span className="font-bold text-gray-900">{filteredDocuments.length}</span> sur{" "}
+                {documents.length} document{documents.length > 1 ? "s" : ""}
               </div>
 
               {filteredDocuments.length > 0 && (
@@ -619,7 +635,6 @@ export default function AdminDocumentsTable({
                   type="button"
                   onClick={exportToCSV}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-xs font-semibold shadow-2xs hover:shadow-xs transition cursor-pointer"
-                  title="Télécharger la liste sous format CSV / Excel"
                 >
                   <Download className="w-3.5 h-3.5 text-blue-600" />
                   <span>Exporter CSV</span>
@@ -630,60 +645,56 @@ export default function AdminDocumentsTable({
         </div>
       </div>
 
-      {/* Floating / Sticky Bulk Action Bar */}
+      {/* Bulk Action Bar */}
       {selectedIds.length > 0 && (
-        <div className="sticky top-2 z-30 mx-4 sm:mx-6 my-3 p-3 sm:p-4 rounded-2xl bg-gray-900 text-white shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in fade-in slide-in-from-top-2 duration-200">
+        <div className="sticky top-2 z-30 mx-4 sm:mx-6 my-3 p-3 sm:p-4 rounded-2xl bg-gray-900 text-white shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <span className="w-6 h-6 rounded-lg bg-blue-600 flex items-center justify-center text-xs font-bold">
               {selectedIds.length}
             </span>
             <span className="text-xs sm:text-sm font-semibold">
-              {selectedIds.length} document{selectedIds.length > 1 ? "s" : ""}{" "}
-              sélectionné{selectedIds.length > 1 ? "s" : ""}
+              {selectedIds.length} document{selectedIds.length > 1 ? "s" : ""} sélectionné
+              {selectedIds.length > 1 ? "s" : ""}
             </span>
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
-            <button
-              type="button"
-              onClick={handleBulkApprove}
-              disabled={isBulkLoading}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition disabled:opacity-50 cursor-pointer shadow-xs"
-            >
-              {isBulkLoading ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <CheckCircle2 className="w-3.5 h-3.5" />
-              )}
-              <span>Approuver</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleBulkReject}
-              disabled={isBulkLoading}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-rose-200 bg-rose-950/80 hover:bg-rose-900 border border-rose-800 rounded-xl transition disabled:opacity-50 cursor-pointer shadow-xs"
-            >
-              {isBulkLoading ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <XCircle className="w-3.5 h-3.5" />
-              )}
-              <span>Rejeter</span>
-            </button>
-
-            {isSuperAdmin && (
+            {permissions.canApprove && (
               <button
                 type="button"
-                onClick={handleBulkDelete}
+                onClick={handleBulkApprove}
                 disabled={isBulkLoading}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition disabled:opacity-50 cursor-pointer shadow-xs"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition disabled:opacity-50 cursor-pointer shadow-xs"
               >
                 {isBulkLoading ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 ) : (
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <CheckCircle2 className="w-3.5 h-3.5" />
                 )}
+                <span>Approuver</span>
+              </button>
+            )}
+
+            {permissions.canReject && (
+              <button
+                type="button"
+                onClick={() => setBulkModalMode("reject")}
+                disabled={isBulkLoading}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-rose-200 bg-rose-950/80 hover:bg-rose-900 border border-rose-800 rounded-xl transition disabled:opacity-50 cursor-pointer shadow-xs"
+              >
+                <XCircle className="w-3.5 h-3.5" />
+                <span>Rejeter</span>
+              </button>
+            )}
+
+            {permissions.canDelete && (
+              <button
+                type="button"
+                onClick={() => setBulkModalMode("delete")}
+                disabled={isBulkLoading}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition disabled:opacity-50 cursor-pointer shadow-xs"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
                 <span>Supprimer</span>
               </button>
             )}
@@ -724,21 +735,16 @@ export default function AdminDocumentsTable({
         </div>
       ) : (
         <>
-          {/* Main Professional Data Table */}
           <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-gray-200 text-left text-xs sm:text-sm">
+            <table className="w-full divide-y divide-gray-200 text-left text-xs">
               <thead>
                 <tr className="bg-gray-50/80 text-gray-600 uppercase text-[11px] font-semibold tracking-wider border-b border-gray-200/90">
-                  <th scope="col" className="px-3 sm:px-4 py-3.5 w-10 text-center">
+                  <th scope="col" className="px-2.5 py-3 w-9 text-center">
                     <button
                       type="button"
                       onClick={toggleSelectAllPaginated}
                       className="text-gray-400 hover:text-blue-600 transition cursor-pointer"
-                      title={
-                        isAllPaginatedSelected
-                          ? "Tout désélectionner sur cette page"
-                          : "Tout sélectionner sur cette page"
-                      }
+                      title="Tout sélectionner sur cette page"
                     >
                       {isAllPaginatedSelected ? (
                         <CheckSquare className="w-4 h-4 text-blue-600" />
@@ -747,25 +753,19 @@ export default function AdminDocumentsTable({
                       )}
                     </button>
                   </th>
-                  <th scope="col" className="px-3 sm:px-4 py-3.5 w-16">
+                  <th scope="col" className="px-2 py-3 w-14">
                     Aperçu
                   </th>
-                  <th scope="col" className="px-3 sm:px-4 py-3.5">
-                    Titre & Type
+                  <th scope="col" className="px-2.5 py-3">
+                    Document & Statut
                   </th>
-                  <th scope="col" className="px-3 sm:px-4 py-3.5">
-                    Faculté & Filière
+                  <th scope="col" className="px-2.5 py-3">
+                    Faculté & Module
                   </th>
-                  <th scope="col" className="px-3 sm:px-4 py-3.5">
-                    Matière / Module
+                  <th scope="col" className="px-2.5 py-3">
+                    Auteur & Date
                   </th>
-                  <th scope="col" className="px-3 sm:px-4 py-3.5">
-                    Auteur (Confidentiel & Public)
-                  </th>
-                  <th scope="col" className="px-3 sm:px-4 py-3.5">
-                    Date & Likes
-                  </th>
-                  <th scope="col" className="px-3 sm:px-4 py-3.5 text-right">
+                  <th scope="col" className="px-3 py-3 text-right">
                     Actions
                   </th>
                 </tr>
@@ -779,19 +779,24 @@ export default function AdminDocumentsTable({
                   const isPending = doc.status === "PENDING";
                   const isApproved = doc.status === "APPROVED";
                   const isRejected = doc.status === "REJECTED";
-                  const isPdf = /\.pdf($|\?)/i.test(doc.fileUrl);
+                  const isPdf =
+                    /\.pdf($|\?)/i.test(doc.fileUrl) || doc.fileUrl.includes("/raw/upload/");
                   const facultyBadge = getFacultyBadge(faculty?.acronym);
                   const isSelected = selectedIds.includes(doc.id);
+                  const likesCount = doc.likes || 0;
 
                   return (
                     <tr
                       key={doc.id}
                       className={`hover:bg-blue-50/30 transition-colors duration-150 group ${
-                        isSelected ? "bg-blue-50/40" : ""
+                        doc.remarkReason
+                          ? "bg-amber-50/35"
+                          : isSelected
+                            ? "bg-blue-50/40"
+                            : ""
                       }`}
                     >
-                      {/* Checkbox Column */}
-                      <td className="px-3 sm:px-4 py-3.5 align-middle text-center">
+                      <td className="px-2.5 py-3 align-top text-center pt-4">
                         <button
                           type="button"
                           onClick={() => toggleSelectOne(doc.id)}
@@ -805,20 +810,17 @@ export default function AdminDocumentsTable({
                         </button>
                       </td>
 
-                      {/* 1. Thumbnail Preview Column */}
-                      <td className="px-3 sm:px-4 py-3.5 align-middle">
+                      <td className="px-2 py-3 align-top pt-3.5">
                         <button
                           type="button"
                           onClick={() => openPreview(doc)}
-                          title="Cliquer pour prévisualiser immédiatement"
-                          className="relative w-12 h-14 rounded-lg overflow-hidden border border-gray-200 bg-gray-100 flex items-center justify-center group/thumb hover:border-blue-500 hover:shadow-sm transition-all cursor-pointer shrink-0"
+                          title="Cliquer pour prévisualiser"
+                          className="relative w-11 h-13 rounded-lg overflow-hidden border border-gray-200 bg-gray-100 flex items-center justify-center group/thumb hover:border-blue-500 transition-all cursor-pointer shrink-0"
                         >
                           {isPdf ? (
                             <div className="w-full h-full flex flex-col items-center justify-center p-1 bg-gradient-to-b from-red-50 to-red-100/50 text-red-600">
-                              <FileText className="w-5 h-5 mb-0.5" />
-                              <span className="text-[9px] font-extrabold uppercase">
-                                PDF
-                              </span>
+                              <FileText className="w-4 h-4 mb-0.5" />
+                              <span className="text-[8px] font-extrabold uppercase">PDF</span>
                             </div>
                           ) : (
                             <img
@@ -834,30 +836,36 @@ export default function AdminDocumentsTable({
                         </button>
                       </td>
 
-                      {/* 2. Document Title Column */}
-                      <td className="px-3 sm:px-4 py-3.5 align-middle max-w-xs sm:max-w-sm">
-                        <div className="flex items-center gap-1.5 flex-wrap">
+                      {/* Document + Reasons */}
+                      <td className="px-2.5 py-3 align-top max-w-[260px]">
+                        <div className="flex items-center gap-1 flex-wrap">
                           <span
-                            className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold border ${badge.color}`}
+                            className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold border ${badge.color}`}
                           >
                             {badge.label}
                           </span>
                           {isPending && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 animate-pulse">
-                              <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                              <span>En attente</span>
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                              <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+                              <span>Attente</span>
                             </span>
                           )}
                           {isApproved && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                               <CheckCircle2 className="w-3 h-3 text-emerald-600" />
                               <span>Approuvé</span>
                             </span>
                           )}
                           {isRejected && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
                               <XCircle className="w-3 h-3 text-rose-600" />
                               <span>Rejeté</span>
+                            </span>
+                          )}
+                          {doc.remarkReason && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                              <Flag className="w-2.5 h-2.5" />
+                              <span>Signalé</span>
                             </span>
                           )}
                         </div>
@@ -865,11 +873,33 @@ export default function AdminDocumentsTable({
                         <button
                           type="button"
                           onClick={() => openPreview(doc)}
-                          className="text-left font-bold text-gray-900 truncate mt-1 text-xs sm:text-sm block group-hover:text-blue-600 transition-colors cursor-pointer w-full"
+                          className="text-left font-bold text-gray-900 line-clamp-2 mt-1 text-xs sm:text-sm group-hover:text-blue-600 transition-colors cursor-pointer"
                           title={doc.title}
                         >
                           {doc.title}
                         </button>
+
+                        {doc.rejectionReason && isRejected && (
+                          <div className="mt-1.5 p-1.5 rounded-lg bg-rose-50 border border-rose-200 text-[10px] text-rose-800 flex items-start gap-1">
+                            <AlertCircle className="w-3 h-3 text-rose-600 shrink-0 mt-0.5" />
+                            <span>
+                              <strong>Motif :</strong> {doc.rejectionReason}
+                              {doc.rejectedBy ? ` (@${doc.rejectedBy})` : ""}
+                            </span>
+                          </div>
+                        )}
+
+                        {doc.remarkReason && (
+                          <div className="mt-1.5 p-1.5 rounded-lg bg-amber-50 border border-amber-200 text-[10px] text-amber-900 flex items-start justify-between gap-1.5">
+                            <div className="flex items-start gap-1">
+                              <Flag className="w-3 h-3 text-amber-600 shrink-0 mt-0.5" />
+                              <span>
+                                <strong>Remarque @{doc.remarkBy} :</strong> {doc.remarkReason}
+                              </span>
+                            </div>
+                            {isSuperAdmin && <DismissRemarkButton documentId={doc.id} />}
+                          </div>
+                        )}
 
                         <div className="flex items-center gap-2 mt-1 text-[11px] text-gray-400">
                           <button
@@ -878,131 +908,139 @@ export default function AdminDocumentsTable({
                             className="hover:text-blue-600 transition inline-flex items-center gap-1 cursor-pointer font-medium"
                           >
                             <Eye className="w-3 h-3" />
-                            <span>Aperçu modal</span>
+                            <span>Aperçu</span>
                           </button>
+                          <span>•</span>
+                          <a
+                            href={`/api/documents/${doc.id}/download`}
+                            download
+                            className="hover:text-blue-600 transition inline-flex items-center gap-1 font-medium"
+                            title="Télécharger directement"
+                          >
+                            <Download className="w-2.5 h-2.5" />
+                            <span>Télécharger</span>
+                          </a>
                           <span>•</span>
                           <a
                             href={doc.fileUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="hover:text-blue-600 transition inline-flex items-center gap-1 font-medium"
-                            title="Ouvrir le fichier original Cloudinary"
+                            className="hover:text-blue-600 transition inline-flex items-center gap-0.5 font-medium"
+                            title="Source Cloudinary"
                           >
-                            <span>Lien direct</span>
                             <ExternalLink className="w-2.5 h-2.5" />
                           </a>
                         </div>
                       </td>
 
-                      {/* 3. Faculty & Filière Column */}
-                      <td className="px-3 sm:px-4 py-3.5 align-middle whitespace-nowrap">
-                        <div>
-                          <span
-                            className={`inline-block px-2 py-0.5 rounded-md font-bold text-xs border mb-1 ${facultyBadge.color}`}
-                          >
-                            {faculty?.acronym || "N/A"}
-                          </span>
+                      {/* Academic Context */}
+                      <td className="px-2.5 py-3 align-top max-w-[190px]">
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span
+                              className={`inline-block px-1.5 py-0.5 rounded font-bold text-[10px] border ${facultyBadge.color}`}
+                            >
+                              {faculty?.acronym || "N/A"}
+                            </span>
+                            {subject?.semester && (
+                              <span className="text-[10px] font-bold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-100">
+                                S{subject.semester}
+                              </span>
+                            )}
+                          </div>
                           <p
-                            className="text-gray-500 text-[11px] max-w-[150px] truncate"
+                            className="text-gray-600 text-[11px] truncate"
                             title={department?.name}
                           >
                             {department?.name || "Non spécifiée"}
                           </p>
-                        </div>
-                      </td>
-
-                      {/* 4. Module Column */}
-                      <td className="px-3 sm:px-4 py-3.5 align-middle whitespace-nowrap">
-                        <div>
                           <p
-                            className="text-xs font-semibold text-gray-900 max-w-[160px] truncate"
+                            className="text-xs font-semibold text-gray-900 truncate"
                             title={subject?.name || ""}
                           >
-                            {subject?.name || "Non spécifié"}
+                            {subject?.name || "Module non spécifié"}
                           </p>
-                          {subject?.semester && (
-                            <span className="inline-block mt-0.5 text-[10px] font-bold text-blue-600 bg-blue-50 px-1.5 py-0.2 rounded border border-blue-100">
-                              Semestre {subject.semester}
-                            </span>
-                          )}
                         </div>
                       </td>
 
-                      {/* 5. Author Column (Confidential Real Name & Public Pseudonym) */}
-                      <td className="px-3 sm:px-4 py-3.5 align-middle whitespace-nowrap">
+                      {/* Author + Date + Likes */}
+                      <td className="px-2.5 py-3 align-top">
                         <div className="space-y-1">
-                          {/* Confidential Real Name */}
-                          <div className="flex items-center gap-1.5">
-                            <span
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-50 text-amber-900 border border-amber-200/90 shadow-2xs"
-                              title="Nom réel de l'étudiant (Strictement Confidentiel - Visible uniquement par l'Administration)"
-                            >
-                              <Lock className="w-3 h-3 text-amber-600 shrink-0" />
-                              <span className="font-mono">{doc.realName}</span>
-                            </span>
-                          </div>
-
-                          {/* Public Author Pseudonym */}
-                          <div className="flex items-center gap-1 text-[11px] text-gray-500 pl-0.5">
+                          <span
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-semibold bg-amber-50 text-amber-900 border border-amber-200/90 max-w-[155px] truncate"
+                            title="Nom réel confidentiel"
+                          >
+                            <Lock className="w-3 h-3 text-amber-600 shrink-0" />
+                            <span className="font-mono truncate">{doc.realName}</span>
+                          </span>
+                          <div className="flex items-center gap-1 text-[11px] text-gray-600">
                             <User className="w-3 h-3 text-blue-500 shrink-0" />
-                            <span className="text-gray-400">Public:</span>
-                            <span className="font-medium text-gray-700">
+                            <span className="truncate max-w-[125px]">
                               {doc.authorName || "طالب"}
                             </span>
                           </div>
-                        </div>
-                      </td>
-
-                      {/* 6. Date & Likes Column */}
-                      <td className="px-3 sm:px-4 py-3.5 align-middle whitespace-nowrap text-xs text-gray-500">
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-1.5">
-                            <Calendar className="w-3.5 h-3.5 text-gray-400" />
-                            <span>{formatDocumentDate(doc.createdAt)}</span>
-                          </div>
-                          <div className="flex items-center gap-1 text-[11px] text-gray-400">
-                            <Heart className="w-3 h-3 text-rose-500 fill-rose-100" />
-                            <span>{doc.likes || 0} mentions j&apos;aime</span>
+                          <div className="flex items-center gap-2 text-[10px] text-gray-400">
+                            <span className="inline-flex items-center gap-1">
+                              <Calendar className="w-3 h-3" />
+                              {formatDocumentDate(doc.createdAt)}
+                            </span>
+                            <span className="inline-flex items-center gap-0.5">
+                              <Heart className="w-3 h-3 text-rose-500 fill-rose-100" />
+                              {likesCount}
+                            </span>
                           </div>
                         </div>
                       </td>
 
-                      {/* 7. Action Column */}
-                      <td className="px-3 sm:px-4 py-3.5 align-middle whitespace-nowrap text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {/* Quick Preview Button */}
+                      {/* Actions Column (compact wrap so never clipped on desktop!) */}
+                      <td className="px-3 py-3 align-top text-right">
+                        <div className="flex flex-wrap items-center justify-end gap-1.5 max-w-[240px] ml-auto">
                           <button
                             type="button"
                             onClick={() => openPreview(doc)}
-                            className="p-1.5 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition border border-transparent hover:border-blue-100 cursor-pointer"
+                            className="p-1.5 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition border border-gray-200 bg-white cursor-pointer"
                             title="Aperçu rapide modal"
                             aria-label="Aperçu modal"
                           >
-                            <Eye className="w-4 h-4" />
+                            <Eye className="w-3.5 h-3.5" />
                           </button>
 
-                          {/* Approve Button (Visible if not already approved) */}
-                          {!isApproved && (
+                          {!isApproved && permissions.canApprove && (
                             <ApproveButton
                               documentId={doc.id}
                               documentTitle={doc.title}
                             />
                           )}
 
-                          {/* Reject Button (Visible if not already rejected) */}
-                          {!isRejected && (
+                          {!isRejected && permissions.canReject && (
                             <RejectButton
                               documentId={doc.id}
                               documentTitle={doc.title}
                             />
                           )}
 
-                          {/* Delete button (STRICTLY for SUPER_ADMIN - NEVER for MODERATOR) */}
-                          {isSuperAdmin && (
+                          {permissions.canDelete && (
                             <DeleteButton
                               documentId={doc.id}
                               documentUrl={doc.fileUrl}
                               documentTitle={doc.title}
+                              requireReason={permissions.role === "MODERATOR"}
+                            />
+                          )}
+
+                          {!permissions.canDelete && permissions.canFlag && (
+                            <FlagButton
+                              documentId={doc.id}
+                              documentTitle={doc.title}
+                              alreadyFlagged={Boolean(doc.remarkReason)}
+                            />
+                          )}
+
+                          {(permissions.role === "SUPER_ADMIN" || permissions.canEnhance) && (
+                            <EnhanceQualityButton
+                              documentId={doc.id}
+                              documentTitle={doc.title}
+                              fileUrl={doc.fileUrl}
                             />
                           )}
                         </div>
@@ -1014,7 +1052,6 @@ export default function AdminDocumentsTable({
             </table>
           </div>
 
-          {/* Table Pagination Footer */}
           {totalPages > 1 && (
             <div className="px-4 sm:px-6 py-3.5 bg-gray-50/75 border-t border-gray-200/90 flex flex-col sm:flex-row items-center justify-between gap-3">
               <span className="text-xs text-gray-500">
@@ -1081,12 +1118,49 @@ export default function AdminDocumentsTable({
         </>
       )}
 
-      {/* Lightbox / Preview Modal */}
+      {/* Bulk Reject / Delete Reason Modal */}
+      <ModerationReasonModal
+        isOpen={Boolean(bulkModalMode)}
+        mode={bulkModalMode === "delete" ? "delete" : "reject"}
+        title={
+          bulkModalMode === "delete"
+            ? `Supprimer ${selectedIds.length} document(s)`
+            : `Rejeter ${selectedIds.length} document(s)`
+        }
+        subtitle={
+          bulkModalMode === "delete"
+            ? "Cette suppression définitive sera appliquée et journalisée."
+            : "Ce motif sera affiché aux étudiants pour chacun des documents rejetés."
+        }
+        confirmLabel={
+          bulkModalMode === "delete" ? "Confirmer la suppression" : "Confirmer le rejet"
+        }
+        presetReasons={
+          bulkModalMode === "delete"
+            ? [
+                "Contenu inapproprié / spam",
+                "Documents en double",
+                "Fichiers corrompus",
+              ]
+            : [
+                "Qualité illisible ou floue",
+                "Mauvaise faculté / module incorrect",
+                "Document en double",
+              ]
+        }
+        required={bulkModalMode === "reject" || permissions.role === "MODERATOR"}
+        isLoading={isBulkLoading}
+        onCancel={() => setBulkModalMode(null)}
+        onConfirm={handleConfirmBulkModal}
+      />
+
+      {/* Preview Modal */}
       <DocumentPreviewModal
         document={selectedDoc}
         isOpen={Boolean(selectedDoc)}
         onClose={() => setSelectedDoc(null)}
         isAdmin={true}
+        adminPermissions={permissions}
       />
     </>
   );

@@ -21,6 +21,8 @@ export type DocumentCardItem = {
   fileUrl: string;
   status: string;
   authorName?: string | null;
+  rejectionReason?: string | null;
+  rejectedBy?: string | null;
   likes?: number;
   createdAt: string | Date;
   subject?: {
