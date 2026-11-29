@@ -134,6 +134,25 @@ function withBudget<T>(promise: Promise<T>, budgetMs: number, label: string): Pr
   });
 }
 
+async function probeHttps(url: string, timeoutMs = 2500) {
+  const start = Date.now();
+  try {
+    const res = await fetch(url, {
+      method: "HEAD",
+      signal: AbortSignal.timeout(timeoutMs),
+      cache: "no-store",
+    });
+    return { url, ok: true, status: res.status, latencyMs: Date.now() - start };
+  } catch (err) {
+    return {
+      url,
+      ok: false,
+      latencyMs: Date.now() - start,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
 export async function GET() {
   const rawUrl = cleanDatabaseUrl(process.env.DATABASE_URL || process.env.DIRECT_URL);
   const dbInfo = parseDbInfo(process.env.DATABASE_URL);
@@ -151,7 +170,7 @@ export async function GET() {
     isVercel: Boolean(process.env.VERCEL),
   };
 
-  // Run quick parallel DNS + TCP probes first (~2.5s max) so we always return JSON
+  // Run quick parallel DNS + TCP + HTTPS(443) probes first (~2.5s max) so we always return JSON
   // before the upstream edge proxy times out with HTTP 502.
   const probeTargets: Array<Promise<Awaited<ReturnType<typeof probeHost>>>> = [];
   if (dbInfo.host) {
@@ -162,7 +181,18 @@ export async function GET() {
   if (projectRef) {
     probeTargets.push(probeHost(`db.${projectRef}.supabase.co`, [5432]));
   }
-  const networkDiagnostics = await Promise.all(probeTargets);
+  probeTargets.push(probeHost("aws-0-eu-central-1.pooler.supabase.com", [5432]));
+
+  const httpsTargets = [
+    "https://console.neon.tech",
+    "https://www.prisma.io",
+    ...(projectRef ? [`https://${projectRef}.supabase.co/rest/v1/`] : []),
+  ];
+
+  const [networkDiagnostics, httpsDiagnostics] = await Promise.all([
+    Promise.all(probeTargets),
+    Promise.all(httpsTargets.map((u) => probeHttps(u))),
+  ]);
 
   const primaryProbe = networkDiagnostics.find((n) => n.host === dbInfo.host);
   const configuredPort = dbInfo.port ?? 5432;
@@ -178,6 +208,7 @@ export async function GET() {
         poolStats: getPoolStats(),
         error: `Outbound TCP to ${dbInfo.host}:${configuredPort} failed from this host`,
         networkDiagnostics,
+        httpsDiagnostics,
       },
       { status: 500 }
     );
