@@ -8,7 +8,7 @@ import Logo from "./Logo";
 import { useI18n } from "@/lib/i18nContext";
 
 const CONTACT_EMAIL = "contact@apodocs.qd.je";
-const INSTAGRAM_HANDLE = "apodocs.qd.je";
+const INSTAGRAM_HANDLE = "apodocs.nador";
 const INSTAGRAM_URL = `https://www.instagram.com/${INSTAGRAM_HANDLE}/`;
 
 function InstagramIcon({ className = "w-4 h-4" }: { className?: string }) {

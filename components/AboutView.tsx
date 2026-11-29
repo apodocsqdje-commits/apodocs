@@ -183,12 +183,12 @@ export default function AboutView() {
             <span>{t("footer.contact_btn", "Nous contacter")} (contact@apodocs.qd.je)</span>
           </a>
           <a
-            href="https://www.instagram.com/apodocs.qd.je/"
+            href="https://www.instagram.com/apodocs.nador/"
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-pink-500 to-rose-500 hover:opacity-95 text-white font-bold text-xs sm:text-sm shadow-sm transition cursor-pointer select-none active:scale-95"
           >
-            <span>Instagram (@apodocs.qd.je)</span>
+            <span>Instagram (@apodocs.nador)</span>
           </a>
         </div>
       </div>
