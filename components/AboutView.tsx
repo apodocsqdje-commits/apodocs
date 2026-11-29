@@ -176,11 +176,19 @@ export default function AboutView() {
             <span>{t("hero.browse_all", "Explorer les documents")}</span>
           </Link>
           <a
-            href="mailto:contact@apodocs.qd.ge?subject=Contact%20ApoDocs%20Nador"
+            href="mailto:contact@apodocs.qd.je?subject=Contact%20ApoDocs%20Nador"
             className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-white/15 hover:bg-white/25 text-white font-semibold text-xs sm:text-sm border border-white/30 transition cursor-pointer select-none active:scale-95"
           >
             <Mail className="w-4 h-4" />
-            <span>{t("footer.contact_btn", "Nous contacter")} (contact@apodocs.qd.ge)</span>
+            <span>{t("footer.contact_btn", "Nous contacter")} (contact@apodocs.qd.je)</span>
+          </a>
+          <a
+            href="https://www.instagram.com/apodocs.qd.je/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-pink-500 to-rose-500 hover:opacity-95 text-white font-bold text-xs sm:text-sm shadow-sm transition cursor-pointer select-none active:scale-95"
+          >
+            <span>Instagram (@apodocs.qd.je)</span>
           </a>
         </div>
       </div>

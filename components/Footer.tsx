@@ -7,7 +7,28 @@ import { Mail, Copy, Check, GraduationCap } from "lucide-react";
 import Logo from "./Logo";
 import { useI18n } from "@/lib/i18nContext";
 
-const CONTACT_EMAIL = "contact@apodocs.qd.ge";
+const CONTACT_EMAIL = "contact@apodocs.qd.je";
+const INSTAGRAM_HANDLE = "apodocs.qd.je";
+const INSTAGRAM_URL = `https://www.instagram.com/${INSTAGRAM_HANDLE}/`;
+
+function InstagramIcon({ className = "w-4 h-4" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <rect width="20" height="20" x="2" y="2" rx="5" ry="5" />
+      <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+      <line x1="17.5" x2="17.51" y1="6.5" y2="6.5" />
+    </svg>
+  );
+}
 
 export default function Footer() {
   const pathname = usePathname();
@@ -51,7 +72,7 @@ export default function Footer() {
             </p>
           </div>
 
-          {/* Right: Quick Links + Contact Card */}
+          {/* Right: Quick Links + Contact & Instagram Card */}
           <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 sm:gap-6">
             <nav className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs sm:text-sm font-medium text-gray-600">
               <Link href="/documents" className="hover:text-blue-600 transition">
@@ -68,7 +89,7 @@ export default function Footer() {
               </Link>
             </nav>
 
-            <div className="flex flex-col sm:items-end gap-2 bg-gray-50/80 border border-gray-200/90 rounded-2xl p-3.5 sm:p-4 w-full sm:w-auto">
+            <div className="flex flex-col sm:items-end gap-2.5 bg-gray-50/80 border border-gray-200/90 rounded-2xl p-3.5 sm:p-4 w-full sm:w-auto">
               <div className="flex items-center gap-2 text-xs text-gray-600">
                 <Mail className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                 <span className="font-semibold text-gray-900 select-all" dir="ltr">
@@ -89,13 +110,26 @@ export default function Footer() {
                 </button>
               </div>
 
-              <a
-                href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent("Contact ApoDocs Nador")}`}
-                className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white text-xs sm:text-sm font-bold shadow-xs transition cursor-pointer select-none w-full sm:w-auto"
-              >
-                <Mail className="w-4 h-4 shrink-0" />
-                <span>{t("footer.contact_btn", "Nous contacter")}</span>
-              </a>
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                <a
+                  href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent("Contact ApoDocs Nador")}`}
+                  className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white text-xs sm:text-sm font-bold shadow-xs transition cursor-pointer select-none"
+                >
+                  <Mail className="w-4 h-4 shrink-0" />
+                  <span>{t("footer.contact_btn", "Nous contacter")}</span>
+                </a>
+
+                <a
+                  href={INSTAGRAM_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-pink-600 via-rose-500 to-amber-500 hover:opacity-95 text-white text-xs sm:text-sm font-bold shadow-xs transition cursor-pointer select-none"
+                  title={`Instagram @${INSTAGRAM_HANDLE}`}
+                >
+                  <InstagramIcon className="w-4 h-4 shrink-0" />
+                  <span dir="ltr">@{INSTAGRAM_HANDLE}</span>
+                </a>
+              </div>
             </div>
           </div>
         </div>
@@ -105,13 +139,25 @@ export default function Footer() {
             © {new Date().getFullYear()} ApoDocs Nador.{" "}
             {t("footer.rights", "Projet étudiant ouvert et gratuit.")}
           </span>
-          <a
-            href={`mailto:${CONTACT_EMAIL}`}
-            className="hover:text-blue-600 transition font-medium"
-            dir="ltr"
-          >
-            {CONTACT_EMAIL}
-          </a>
+          <div className="flex items-center gap-4">
+            <a
+              href={INSTAGRAM_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-pink-600 transition font-medium inline-flex items-center gap-1"
+              dir="ltr"
+            >
+              <InstagramIcon className="w-3.5 h-3.5" />
+              <span>@{INSTAGRAM_HANDLE}</span>
+            </a>
+            <a
+              href={`mailto:${CONTACT_EMAIL}`}
+              className="hover:text-blue-600 transition font-medium"
+              dir="ltr"
+            >
+              {CONTACT_EMAIL}
+            </a>
+          </div>
         </div>
       </div>
     </footer>
