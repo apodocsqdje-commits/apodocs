@@ -20,7 +20,7 @@ import {
   PlusCircle,
   ShieldCheck,
   Search,
-  ExternalLink,
+  Download,
   Calendar,
   Copy,
   Check,
@@ -427,13 +427,13 @@ export default function MyUploadsPage() {
 
                       {doc.fileUrl && (
                         <a
-                          href={doc.fileUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="p-1 text-gray-400 hover:text-gray-700 transition cursor-pointer"
-                          title={t("card.direct_link", "Ouvrir")}
+                          href={`/api/documents/${doc.id}/download`}
+                          download
+                          className="p-1 text-gray-400 hover:text-blue-600 transition cursor-pointer"
+                          title={t("card.download", "Télécharger")}
+                          aria-label={t("card.download", "Télécharger")}
                         >
-                          <ExternalLink className="w-3.5 h-3.5" />
+                          <Download className="w-3.5 h-3.5" />
                         </a>
                       )}
                     </div>

@@ -39,7 +39,7 @@ export default async function DocumentViewerPage({ params }: DocumentViewerPageP
   const subject = document.subject;
 
   // Detect image files vs PDFs
-  const isPdf = /\.pdf($|\?)/i.test(document.fileUrl);
+  const isPdf = /\.pdf($|\?)/i.test(document.fileUrl) || document.fileUrl.includes("/raw/upload/");
   const isImage =
     !isPdf &&
     (/\.(png|jpe?g|webp|gif|svg)($|\?)/i.test(document.fileUrl) ||
@@ -64,7 +64,7 @@ export default async function DocumentViewerPage({ params }: DocumentViewerPageP
       />
 
       <DocumentViewerBody
-        fileUrl={document.fileUrl}
+        fileUrl={isPdf ? `/api/documents/${document.id}/download?inline=1` : document.fileUrl}
         title={document.title}
         isImage={isImage}
       />

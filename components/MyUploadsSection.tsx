@@ -12,7 +12,11 @@ import {
 } from "lucide-react";
 import DocumentPreviewModal, { PreviewDocumentData } from "./DocumentPreviewModal";
 
-export default function MyUploadsSection() {
+export default function MyUploadsSection({
+  refreshTrigger = 0,
+}: {
+  refreshTrigger?: number;
+}) {
   const [uploads, setUploads] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedDoc, setSelectedDoc] = useState<PreviewDocumentData | null>(null);
@@ -50,7 +54,7 @@ export default function MyUploadsSection() {
 
   useEffect(() => {
     fetchUploads();
-  }, []);
+  }, [refreshTrigger]);
 
   if (loading) {
     return null;

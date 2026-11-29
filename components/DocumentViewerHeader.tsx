@@ -164,7 +164,7 @@ export default function DocumentViewerHeader({ document }: DocumentViewerHeaderP
         </span>
 
         <a
-          href={document.fileUrl}
+          href={`/api/documents/${document.id}/download?inline=1`}
           target="_blank"
           rel="noopener noreferrer"
           className="p-2 sm:px-2.5 sm:py-1.5 rounded-xl text-gray-600 hover:text-gray-900 hover:bg-gray-100 border border-gray-200 transition-colors text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer active:scale-95"
@@ -175,10 +175,8 @@ export default function DocumentViewerHeader({ document }: DocumentViewerHeaderP
         </a>
 
         <a
-          href={document.fileUrl}
+          href={`/api/documents/${document.id}/download`}
           download
-          target="_blank"
-          rel="noopener noreferrer"
           className="px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-semibold text-xs sm:text-sm shadow-xs transition-colors inline-flex items-center gap-1.5 cursor-pointer select-none active:scale-95"
           title={t("documentViewer.download", "Télécharger")}
         >

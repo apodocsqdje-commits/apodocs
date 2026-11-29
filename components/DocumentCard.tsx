@@ -8,6 +8,7 @@ import {
   FileCheck2,
   User,
   Eye,
+  Download,
 } from "lucide-react";
 import LikeButton from "./LikeButton";
 import { PreviewDocumentData } from "./DocumentPreviewModal";
@@ -97,7 +98,7 @@ export default function DocumentCard({ document, compact = false, onPreview }: D
   const department = document.subject?.department;
   const subject = document.subject;
 
-  const isPdf = /\.pdf($|\?)/i.test(document.fileUrl);
+  const isPdf = /\.pdf($|\?)/i.test(document.fileUrl) || document.fileUrl.includes("/raw/upload/");
 
   const previewData: PreviewDocumentData = {
     id: document.id,
@@ -232,8 +233,18 @@ export default function DocumentCard({ document, compact = false, onPreview }: D
             </span>
           </div>
 
-          {/* View / Preview Buttons */}
+          {/* View / Preview / Direct Download Buttons */}
           <div className="flex items-center gap-1.5 shrink-0 relative z-10">
+            <a
+              href={`/api/documents/${document.id}/download`}
+              download
+              className="p-1.5 rounded-lg bg-gray-50 hover:bg-blue-50 text-gray-700 hover:text-blue-600 border border-gray-200 transition cursor-pointer active:scale-95 select-none"
+              title={t("card.download", "Télécharger")}
+              aria-label={t("card.download", "Télécharger")}
+            >
+              <Download className="w-3.5 h-3.5" />
+            </a>
+
             <button
               type="button"
               onClick={handlePreview}

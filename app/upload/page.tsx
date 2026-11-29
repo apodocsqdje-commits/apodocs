@@ -1,26 +1,44 @@
 "use client";
 
-import { useState, useRef, DragEvent, ChangeEvent, FormEvent } from "react";
-import Link from "next/link";
+import { useState, useRef, useEffect, DragEvent, ChangeEvent, FormEvent } from "react";
 import Navbar from "@/components/Navbar";
 import { NADOR_FACULTIES, Faculty, Filiere, Semester } from "@/lib/nadorData";
 import { uploadDocument } from "@/actions/uploadAction";
 import {
+  CompressionPreset,
+  PdfConversionProgress,
+  PdfConversionResult,
+  convertImagesToCompressedPdf,
+} from "@/lib/imageToPdf";
+import UploadImageQueue, { ImageQueueItem } from "@/components/UploadImageQueue";
+import UploadSuccessModal from "@/components/UploadSuccessModal";
+import {
   GraduationCap,
   FileText,
   UploadCloud,
-  CheckCircle2,
   Trash2,
   ChevronDown,
   Loader2,
   AlertCircle,
   X,
-  ExternalLink,
   User,
   Lock,
 } from "lucide-react";
 import MyUploadsSection from "@/components/MyUploadsSection";
 import { useI18n } from "@/lib/i18nContext";
+
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+
+function isPdfFile(file: File): boolean {
+  return file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+}
+
+function isImageFile(file: File): boolean {
+  return (
+    file.type.startsWith("image/") ||
+    /\.(png|jpe?g|webp|gif|bmp)$/i.test(file.name)
+  );
+}
 
 export default function UploadPage() {
   const { t, isRTL } = useI18n();
@@ -47,23 +65,40 @@ export default function UploadPage() {
   const [title, setTitle] = useState("");
   const [realName, setRealName] = useState("");
   const [authorName, setAuthorName] = useState("");
-  const [file, setFile] = useState<File | null>(null);
+  const [pdfFile, setPdfFile] = useState<File | null>(null);
+  const [imageItems, setImageItems] = useState<ImageQueueItem[]>([]);
+  const [compressionPreset, setCompressionPreset] = useState<CompressionPreset>("balanced");
+  const [compressedResult, setCompressedResult] = useState<PdfConversionResult | null>(null);
+  const [conversionProgress, setConversionProgress] = useState<PdfConversionProgress | null>(null);
+  const [isConverting, setIsConverting] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
 
-  // Server Action state
+  // Server Action & Modal state
   const [isUploading, setIsUploading] = useState(false);
-  const [feedback, setFeedback] = useState<{
-    type: "success" | "error";
-    message: string;
-    document?: {
-      id: string;
-      title: string;
-      fileUrl: string;
-      type: string;
-    };
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [successDocument, setSuccessDocument] = useState<{
+    id: string;
+    title: string;
+    fileUrl: string;
+    type: string;
   } | null>(null);
+  const [uploadsRefreshKey, setUploadsRefreshKey] = useState(0);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const createdUrlsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    const urls = createdUrlsRef.current;
+    return () => {
+      urls.forEach((url) => URL.revokeObjectURL(url));
+      urls.clear();
+    };
+  }, []);
+
+  const revokeUrl = (url: string) => {
+    URL.revokeObjectURL(url);
+    createdUrlsRef.current.delete(url);
+  };
 
   // Derived current selections
   const currentFaculty: Faculty | undefined = NADOR_FACULTIES.find(
@@ -110,9 +145,129 @@ export default function UploadPage() {
     setSelectedModule(firstModule);
   };
 
-  const handleFileChange = (selectedFile: File | null) => {
-    if (selectedFile) {
-      setFile(selectedFile);
+  const clearImageItems = () => {
+    setImageItems((prev) => {
+      prev.forEach((item) => revokeUrl(item.previewUrl));
+      return [];
+    });
+    setCompressedResult(null);
+  };
+
+  const resetFileSelection = () => {
+    setPdfFile(null);
+    clearImageItems();
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  };
+
+  const handleFilesSelected = (fileList: FileList | File[]) => {
+    const incoming = Array.from(fileList);
+    if (incoming.length === 0) return;
+
+    setErrorMessage(null);
+    const pdfs = incoming.filter(isPdfFile);
+    const images = incoming.filter((f) => !isPdfFile(f) && isImageFile(f));
+    const unsupported = incoming.filter((f) => !isPdfFile(f) && !isImageFile(f));
+
+    if (unsupported.length > 0) {
+      setErrorMessage(
+        t("upload.error_unsupported", "Format non supporté. Choisissez un PDF ou des images (JPG, PNG, WEBP).")
+      );
+      return;
+    }
+
+    if (pdfs.length > 0 && (images.length > 0 || pdfs.length > 1)) {
+      setErrorMessage(
+        t("upload.error_mixed_pdf", "Veuillez choisir soit un seul fichier PDF, soit une série d'images, pas les deux.")
+      );
+      return;
+    }
+
+    if (pdfs.length === 1) {
+      if (pdfs[0].size > MAX_UPLOAD_BYTES) {
+        setErrorMessage(
+          t("upload.error_pdf_too_large", "Le fichier PDF dépasse la limite maximale autorisée (25 Mo).")
+        );
+        return;
+      }
+      clearImageItems();
+      setPdfFile(pdfs[0]);
+      return;
+    }
+
+    if (images.length > 0) {
+      setPdfFile(null);
+      setCompressedResult(null);
+      const newItems: ImageQueueItem[] = images.map((imgFile) => {
+        const previewUrl = URL.createObjectURL(imgFile);
+        createdUrlsRef.current.add(previewUrl);
+        return {
+          id: crypto.randomUUID(),
+          file: imgFile,
+          previewUrl,
+        };
+      });
+      setImageItems((prev) => [...prev, ...newItems]);
+    }
+  };
+
+  const handleRemoveImage = (id: string) => {
+    setImageItems((prev) => {
+      const target = prev.find((item) => item.id === id);
+      if (target) revokeUrl(target.previewUrl);
+      return prev.filter((item) => item.id !== id);
+    });
+    setCompressedResult(null);
+  };
+
+  const handleMoveImage = (fromIndex: number, toIndex: number) => {
+    if (fromIndex === toIndex || toIndex < 0) return;
+    setImageItems((prev) => {
+      if (toIndex >= prev.length) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(fromIndex, 1);
+      next.splice(toIndex, 0, moved);
+      return next;
+    });
+    setCompressedResult(null);
+  };
+
+  const handleReverseImages = () => {
+    setImageItems((prev) => [...prev].reverse());
+    setCompressedResult(null);
+  };
+
+  const handlePresetChange = (nextPreset: CompressionPreset) => {
+    setCompressionPreset(nextPreset);
+    setCompressedResult(null);
+  };
+
+  const handleCompressNow = async (): Promise<PdfConversionResult | null> => {
+    if (imageItems.length === 0) return null;
+    setIsConverting(true);
+    setErrorMessage(null);
+    setConversionProgress({ current: 0, total: imageItems.length, phase: "compressing" });
+    try {
+      const res = await convertImagesToCompressedPdf(
+        imageItems.map((i) => i.file),
+        {
+          preset: compressionPreset,
+          title: title.trim(),
+          onProgress: setConversionProgress,
+        }
+      );
+      setCompressedResult(res);
+      return res;
+    } catch (err) {
+      console.error("Image to PDF compression error:", err);
+      setErrorMessage(
+        err instanceof Error ? err.message : "Erreur lors de la compression en PDF."
+      );
+      return null;
+    } finally {
+      setIsConverting(false);
+      setConversionProgress(null);
     }
   };
 
@@ -130,7 +285,7 @@ export default function UploadPage() {
     e.preventDefault();
     setIsDragging(false);
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      handleFileChange(e.dataTransfer.files[0]);
+      handleFilesSelected(e.dataTransfer.files);
     }
   };
 
@@ -138,35 +293,56 @@ export default function UploadPage() {
     e.preventDefault();
 
     if (!realName.trim()) {
-      setFeedback({
-        type: "error",
-        message: t("upload.error_realname", "يرجى إدخال الاسم الحقيقي (مطلوب لأغراض التحقق والمصداقية)."),
-      });
+      setErrorMessage(
+        t("upload.error_realname", "يرجى إدخال الاسم الحقيقي (مطلوب لأغراض التحقق والمصداقية).")
+      );
       return;
     }
 
-    if (!file) {
-      setFeedback({
-        type: "error",
-        message: t("upload.error_file", "يرجى اختيار ملف الوثيقة (PDF أو صورة)."),
-      });
+    if (!pdfFile && imageItems.length === 0) {
+      setErrorMessage(
+        t("upload.error_file", "يرجى اختيار ملف PDF أو صورة واحدة على الأقل.")
+      );
       return;
     }
 
     if (!title.trim()) {
-      setFeedback({
-        type: "error",
-        message: t("upload.error_title", "يرجى إدخال عنوان الوثيقة."),
-      });
+      setErrorMessage(t("upload.error_title", "يرجى إدخال عنوان الوثيقة."));
       return;
     }
 
     setIsUploading(true);
-    setFeedback(null);
+    setErrorMessage(null);
 
     try {
+      let fileToUpload: File | null = pdfFile;
+
+      // Always convert & compress images into one lightweight PDF automatically
+      if (!fileToUpload && imageItems.length > 0) {
+        const conversion = compressedResult ?? (await handleCompressNow());
+        if (!conversion) {
+          setIsUploading(false);
+          return;
+        }
+        fileToUpload = conversion.file;
+      }
+
+      if (!fileToUpload) {
+        setErrorMessage(t("upload.error_file", "يرجى اختيار ملف PDF أو صورة واحدة على الأقل."));
+        setIsUploading(false);
+        return;
+      }
+
+      if (fileToUpload.size > MAX_UPLOAD_BYTES) {
+        setErrorMessage(
+          t("upload.error_pdf_too_large", "Le fichier PDF dépasse la limite maximale autorisée (25 Mo).")
+        );
+        setIsUploading(false);
+        return;
+      }
+
       const formData = new FormData();
-      formData.append("file", file);
+      formData.append("file", fileToUpload);
       formData.append("title", title.trim());
       formData.append("documentTitle", title.trim());
       formData.append("type", docType);
@@ -193,12 +369,6 @@ export default function UploadPage() {
       const result = await uploadDocument(formData);
 
       if (result.success && result.document) {
-        setFeedback({
-          type: "success",
-          message: t("upload.success_message", "تم إرسال المستند بنجاح إلى فريق التدقيق. سيصبح متاحاً للعموم فور اعتماده."),
-          document: result.document,
-        });
-
         // Store document id in localStorage for uploader's live tracking
         if (typeof window !== "undefined") {
           try {
@@ -213,24 +383,17 @@ export default function UploadPage() {
           }
         }
 
-        // Reset inputs
+        // Reset form and show popup modal
         setTitle("");
-        setFile(null);
-        if (fileInputRef.current) {
-          fileInputRef.current.value = "";
-        }
+        resetFileSelection();
+        setUploadsRefreshKey((k) => k + 1);
+        setSuccessDocument(result.document);
       } else {
-        setFeedback({
-          type: "error",
-          message: result.error || "Une erreur est survenue lors du téléversement.",
-        });
+        setErrorMessage(result.error || "Une erreur est survenue lors du téléversement.");
       }
     } catch (err) {
       console.error("Upload submission error:", err);
-      setFeedback({
-        type: "error",
-        message: "Une erreur réseau ou serveur inattendue est survenue. Veuillez réessayer.",
-      });
+      setErrorMessage("Une erreur réseau ou serveur inattendue est survenue. Veuillez réessayer.");
     } finally {
       setIsUploading(false);
     }
@@ -250,7 +413,7 @@ export default function UploadPage() {
 
       <main className="flex-1 py-10 px-4 sm:px-6 lg:px-8 max-w-4xl mx-auto w-full">
         {/* User's Uploads Live Tracker Section */}
-        <MyUploadsSection />
+        <MyUploadsSection refreshTrigger={uploadsRefreshKey} />
 
         {/* Page Header */}
         <div className="text-center mb-8">
@@ -269,44 +432,19 @@ export default function UploadPage() {
           </p>
         </div>
 
-        {/* Feedback Alert Banners */}
-        {feedback && (
-          <div
-            className={`mb-6 p-4 rounded-xl border flex items-start justify-between gap-3 animate-in fade-in duration-200 ${
-              feedback.type === "success"
-                ? "bg-emerald-50 border-emerald-200 text-emerald-800"
-                : "bg-red-50 border-red-200 text-red-800"
-            }`}
-          >
+        {/* Error Alert Banner (Success opens centered popup modal instead) */}
+        {errorMessage && (
+          <div className="mb-6 p-4 rounded-xl border flex items-start justify-between gap-3 animate-in fade-in duration-200 bg-red-50 border-red-200 text-red-800">
             <div className="flex items-start gap-3">
-              {feedback.type === "success" ? (
-                <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-              ) : (
-                <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
-              )}
+              <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
               <div>
-                <h4 className="text-sm font-bold">
-                  {feedback.type === "success"
-                    ? t("upload.success_title", "Document reçu avec succès !")
-                    : "Attention"}
-                </h4>
-                <p className="text-xs mt-0.5 leading-relaxed">{feedback.message}</p>
-                {feedback.document && (
-                  <div className="mt-2 flex items-center gap-3">
-                    <Link
-                      href="/my-uploads"
-                      className="text-xs font-semibold text-emerald-700 underline hover:text-emerald-900 inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <span>{t("upload.view_my_uploads", "Voir mes dépôts")}</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </Link>
-                  </div>
-                )}
+                <h4 className="text-sm font-bold">Attention</h4>
+                <p className="text-xs mt-0.5 leading-relaxed">{errorMessage}</p>
               </div>
             </div>
             <button
               type="button"
-              onClick={() => setFeedback(null)}
+              onClick={() => setErrorMessage(null)}
               className="text-gray-400 hover:text-gray-600 p-1 rounded-lg cursor-pointer transition"
               aria-label="Fermer"
             >
@@ -613,11 +751,13 @@ export default function UploadPage() {
                 id="file-upload-input"
                 ref={fileInputRef}
                 type="file"
-                accept=".pdf,image/png,image/jpeg,image/webp"
+                multiple
+                accept=".pdf,image/png,image/jpeg,image/webp,image/gif,image/bmp"
                 className="hidden"
                 onChange={(e: ChangeEvent<HTMLInputElement>) => {
                   if (e.target.files && e.target.files.length > 0) {
-                    handleFileChange(e.target.files[0]);
+                    handleFilesSelected(e.target.files);
+                    e.target.value = "";
                   }
                 }}
               />
@@ -630,22 +770,22 @@ export default function UploadPage() {
                 className={`group relative flex flex-col items-center justify-center p-8 border-2 border-dashed rounded-xl cursor-pointer transition text-center select-none ${
                   isDragging
                     ? "border-blue-600 bg-blue-50/70 scale-[1.01]"
-                    : file
+                    : pdfFile
                     ? "border-blue-400 bg-blue-50/30"
                     : "border-gray-300 hover:border-blue-500 hover:bg-gray-50 active:bg-gray-100"
                 }`}
               >
-                {file ? (
+                {pdfFile ? (
                   <div className="flex flex-col items-center space-y-2 pointer-events-auto">
                     <div className="w-12 h-12 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center">
                       <FileText className="w-6 h-6" />
                     </div>
                     <div>
                       <p className="text-sm font-semibold text-gray-900 break-all">
-                        {file.name}
+                        {pdfFile.name}
                       </p>
                       <p className="text-xs text-gray-500 mt-0.5">
-                        {formatFileSize(file.size)} • {t("upload.replace_hint", "Cliquer ou glisser pour remplacer")}
+                        {formatFileSize(pdfFile.size)} • {t("upload.replace_hint", "Cliquer ou glisser pour remplacer")}
                       </p>
                     </div>
                     <button
@@ -653,8 +793,7 @@ export default function UploadPage() {
                       onClick={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
-                        setFile(null);
-                        if (fileInputRef.current) fileInputRef.current.value = "";
+                        resetFileSelection();
                       }}
                       className="inline-flex items-center gap-1 text-xs text-red-600 hover:text-red-700 font-medium pt-1 cursor-pointer"
                     >
@@ -669,25 +808,43 @@ export default function UploadPage() {
                     </div>
                     <div>
                       <p className="text-sm font-semibold text-gray-900">
-                        {t("upload.drop_title", "Cliquez pour choisir un fichier ou glissez-le ici")}
+                        {t("upload.drop_title", "Cliquez pour choisir un PDF ou plusieurs images (1 à 100+) ou glissez ici")}
                       </p>
                       <p className="text-xs text-gray-500 mt-1">
-                        {t("upload.drop_formats", "PDF, PNG, JPG ou WEBP (Max 25 Mo)")}
+                        {t("upload.drop_formats", "1 fichier PDF, ou une/plusieurs images (converties et compressées automatiquement en PDF léger)")}
                       </p>
                     </div>
                   </div>
                 )}
               </label>
+
+              {imageItems.length > 0 && (
+                <UploadImageQueue
+                  items={imageItems}
+                  preset={compressionPreset}
+                  onPresetChange={handlePresetChange}
+                  compressedResult={compressedResult}
+                  conversionProgress={conversionProgress}
+                  isConverting={isConverting}
+                  onAddMore={() => fileInputRef.current?.click()}
+                  onRemoveItem={handleRemoveImage}
+                  onMoveItem={handleMoveImage}
+                  onReverseOrder={handleReverseImages}
+                  onClearAll={resetFileSelection}
+                  onCompressNow={handleCompressNow}
+                  formatFileSize={formatFileSize}
+                />
+              )}
             </div>
 
             {/* Submit Button */}
             <div className="pt-2">
               <button
                 type="submit"
-                disabled={isUploading}
+                disabled={isUploading || isConverting}
                 className="w-full flex items-center justify-center gap-2 py-3 px-6 rounded-xl bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-semibold text-sm shadow-md shadow-blue-600/20 transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
-                {isUploading ? (
+                {isUploading || isConverting ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
                     <span>{t("upload.submitting", "Téléversement et vérification...")}</span>
@@ -703,6 +860,16 @@ export default function UploadPage() {
           </form>
         </div>
       </main>
+
+      <UploadSuccessModal
+        document={successDocument}
+        onClose={() => setSuccessDocument(null)}
+        onUploadAnother={() => {
+          setSuccessDocument(null);
+          setTitle("");
+          resetFileSelection();
+        }}
+      />
     </div>
   );
 }

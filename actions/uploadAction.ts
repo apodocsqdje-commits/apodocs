@@ -71,7 +71,7 @@ export async function uploadDocument(formData: FormData): Promise<UploadActionRe
     if (!process.env.DATABASE_URL && !process.env.DIRECT_URL) {
       return {
         success: false,
-        error: "Configuration requise : DATABASE_URL n'est pas défini dans les variables d'environnement (Vercel).",
+        error: "Configuration requise : DATABASE_URL n'est pas défini dans les variables d'environnement (.env).",
       };
     }
 
@@ -110,6 +110,7 @@ export async function uploadDocument(formData: FormData): Promise<UploadActionRe
         {
           folder: "apodocs",
           resource_type: isPDF ? "raw" : "auto",
+          public_id: isPDF ? `${fileHash.slice(0, 16)}-${Date.now()}.pdf` : undefined,
           type: "upload",
           access_mode: "public",
         },
@@ -231,7 +232,7 @@ export async function uploadDocument(formData: FormData): Promise<UploadActionRe
     let userFriendlyError = detail;
     if (detail.includes("Connection terminated due to connection timeout") || detail.includes("timeout")) {
       userFriendlyError =
-        "Délai de connexion à la base de données dépassé. Assurez-vous que DATABASE_URL est bien configuré sur Vercel (Settings > Environment Variables) et que vous avez fait un Redeploy.";
+        "Délai de connexion à la base de données dépassé. Vérifiez DATABASE_URL dans vos variables d'environnement.";
     }
     return {
       success: false,

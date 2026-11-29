@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import {
   X,
   ExternalLink,
@@ -68,7 +69,9 @@ export default function DocumentPreviewModal({
 
   if (!isOpen || !document) return null;
 
-  const isPdf = /\.pdf($|\?)/i.test(document.fileUrl);
+  const isPdf = /\.pdf($|\?)/i.test(document.fileUrl) || document.fileUrl.includes("/raw/upload/");
+  const downloadHref = `/api/documents/${document.id}/download`;
+  const inlinePdfHref = `/api/documents/${document.id}/download?inline=1`;
 
   return (
     <div
@@ -145,22 +148,19 @@ export default function DocumentPreviewModal({
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <LikeButton documentId={document.id} initialLikes={document.likes || 0} size="sm" />
 
-            <a
-              href={document.fileUrl}
-              target="_blank"
-              rel="noopener noreferrer"
+            <Link
+              href={`/documents/${document.id}`}
+              onClick={onClose}
               className="p-2 sm:px-2.5 rounded-xl text-gray-600 hover:text-gray-900 hover:bg-gray-100 border border-gray-200 transition text-xs font-semibold inline-flex items-center gap-1 cursor-pointer active:scale-95"
               title={t("card.fullscreen", "Plein écran")}
             >
               <ExternalLink className="w-4 h-4" />
               <span className="hidden md:inline">{t("card.fullscreen", "Plein écran")}</span>
-            </a>
+            </Link>
 
             <a
-              href={document.fileUrl}
+              href={downloadHref}
               download
-              target="_blank"
-              rel="noopener noreferrer"
               className="p-2 sm:px-3 rounded-xl bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white text-xs font-semibold shadow-xs transition inline-flex items-center gap-1 cursor-pointer active:scale-95"
               title={t("card.download", "Télécharger le fichier")}
             >
@@ -192,7 +192,7 @@ export default function DocumentPreviewModal({
                 </div>
               )}
               <iframe
-                src={document.fileUrl}
+                src={inlinePdfHref}
                 className="w-full h-full bg-white rounded-xl shadow-inner border border-gray-200"
                 title={document.title}
                 allow="fullscreen"
