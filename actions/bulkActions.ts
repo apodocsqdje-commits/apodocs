@@ -36,9 +36,11 @@ export async function bulkApproveDocuments(
     }
 
     const scopeWhere = buildFacultyScopeWhere(perms);
+    const statusFilter =
+      perms.role === "MODERATOR" ? [{ status: "PENDING" as const }] : [];
     const result = await prisma.document.updateMany({
       where: {
-        AND: [{ id: { in: documentIds } }, scopeWhere],
+        AND: [{ id: { in: documentIds } }, scopeWhere, ...statusFilter],
       },
       data: {
         status: "APPROVED",
@@ -96,9 +98,11 @@ export async function bulkRejectDocuments(
     }
 
     const scopeWhere = buildFacultyScopeWhere(perms);
+    const statusFilter =
+      perms.role === "MODERATOR" ? [{ status: "PENDING" as const }] : [];
     const result = await prisma.document.updateMany({
       where: {
-        AND: [{ id: { in: documentIds } }, scopeWhere],
+        AND: [{ id: { in: documentIds } }, scopeWhere, ...statusFilter],
       },
       data: {
         status: "REJECTED",
@@ -160,11 +164,13 @@ export async function bulkDeleteDocuments(
 
     const requestedIds = items.map((i) => i.id);
     const scopeWhere = buildFacultyScopeWhere(perms);
+    const statusFilter =
+      perms.role === "MODERATOR" ? [{ status: "PENDING" as const }] : [];
 
     // Restrict deletion strictly to documents inside the caller's allowed faculties
     const authorizedDocs = await prisma.document.findMany({
       where: {
-        AND: [{ id: { in: requestedIds } }, scopeWhere],
+        AND: [{ id: { in: requestedIds } }, scopeWhere, ...statusFilter],
       },
       select: {
         id: true,

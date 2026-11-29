@@ -115,7 +115,7 @@ export default function AdminSidebarLayout({
         </div>
 
         <div className="flex items-center gap-2">
-          {pendingCount > 0 && (
+          {isSuperAdmin && pendingCount > 0 && (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
               <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
               {pendingCount}
@@ -289,29 +289,31 @@ export default function AdminSidebarLayout({
               </button>
             </div>
 
-            {/* System Status Mini Widget in Sidebar */}
-            <div className="p-3 mx-1 mt-4 rounded-2xl bg-gradient-to-br from-gray-50 to-blue-50/40 border border-gray-200/80">
-              <div className="flex items-center gap-1.5 mb-2">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span className="text-[11px] font-bold text-gray-800">
-                  Système En Ligne
-                </span>
+            {/* System Status Mini Widget in Sidebar (SUPER_ADMIN only — never expose app stats to moderators) */}
+            {isSuperAdmin && (
+              <div className="p-3 mx-1 mt-4 rounded-2xl bg-gradient-to-br from-gray-50 to-blue-50/40 border border-gray-200/80">
+                <div className="flex items-center gap-1.5 mb-2">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                  <span className="text-[11px] font-bold text-gray-800">
+                    Système En Ligne
+                  </span>
+                </div>
+                <div className="space-y-1 text-[10px] text-gray-500">
+                  <div className="flex justify-between">
+                    <span>Base de données :</span>
+                    <span className="font-semibold text-gray-700">PostgreSQL</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Stockage Media :</span>
+                    <span className="font-semibold text-gray-700">Cloudinary</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Total ressources :</span>
+                    <span className="font-bold text-blue-600">{totalCount} docs</span>
+                  </div>
+                </div>
               </div>
-              <div className="space-y-1 text-[10px] text-gray-500">
-                <div className="flex justify-between">
-                  <span>Base de données :</span>
-                  <span className="font-semibold text-gray-700">PostgreSQL</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>Stockage Media :</span>
-                  <span className="font-semibold text-gray-700">Cloudinary</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>Total ressources :</span>
-                  <span className="font-bold text-blue-600">{totalCount} docs</span>
-                </div>
-              </div>
-            </div>
+            )}
           </div>
 
           {/* Sidebar Footer with Logout */}

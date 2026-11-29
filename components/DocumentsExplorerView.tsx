@@ -13,6 +13,7 @@ import DocumentCard, { DocumentCardItem } from "./DocumentCard";
 import DocumentPreviewModal, { PreviewDocumentData } from "./DocumentPreviewModal";
 import MyUploadsSection from "./MyUploadsSection";
 import Pagination from "./Pagination";
+import PublicRemarkButton from "./PublicRemarkButton";
 import { useI18n } from "@/lib/i18nContext";
 
 interface DocumentsExplorerViewProps {
@@ -22,6 +23,7 @@ interface DocumentsExplorerViewProps {
   totalPages: number;
   pageSize: number;
   hasFiltersApplied: boolean;
+  searchSummary?: string | null;
 }
 
 export default function DocumentsExplorerView({
@@ -31,6 +33,7 @@ export default function DocumentsExplorerView({
   totalPages,
   pageSize,
   hasFiltersApplied,
+  searchSummary = null,
 }: DocumentsExplorerViewProps) {
   const { t } = useI18n();
 
@@ -101,15 +104,19 @@ export default function DocumentsExplorerView({
               )}
             </p>
 
-            {hasFiltersApplied && (
-              <Link
-                href="/documents"
-                className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>{t("filter.reset", "Effacer tous les filtres")}</span>
-              </Link>
-            )}
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <PublicRemarkButton searchContext={searchSummary} variant="button" />
+
+              {hasFiltersApplied && (
+                <Link
+                  href="/documents"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>{t("filter.reset", "Effacer tous les filtres")}</span>
+                </Link>
+              )}
+            </div>
           </div>
 
           {/* Empty States */}
@@ -129,13 +136,17 @@ export default function DocumentsExplorerView({
                       "Essayez de modifier ou réinitialiser vos filtres pour trouver ce que vous cherchez."
                     )}
                   </p>
-                  <Link
-                    href="/documents"
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs sm:text-sm font-semibold transition cursor-pointer select-none"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>{t("filter.reset", "Réinitialiser les filtres")}</span>
-                  </Link>
+                  <div className="flex flex-wrap items-center justify-center gap-2.5">
+                    <Link
+                      href="/documents"
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs sm:text-sm font-semibold transition cursor-pointer select-none"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>{t("filter.reset", "Réinitialiser les filtres")}</span>
+                    </Link>
+
+                    <PublicRemarkButton searchContext={searchSummary} variant="button" />
+                  </div>
                 </>
               ) : (
                 <>

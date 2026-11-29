@@ -6,7 +6,7 @@ import {
   getCurrentAdminPermissions,
 } from "@/lib/adminPermissions";
 import AdminSidebarLayout from "@/components/AdminSidebarLayout";
-import AdminDocumentsTable from "@/components/AdminDocumentsTable";
+import AdminDocumentsTable, { type AdminDocItem } from "@/components/AdminDocumentsTable";
 import DeleteButton from "@/components/DeleteButton";
 import { DismissRemarkButton } from "@/components/SuperAdminRemarkActions";
 import {
@@ -24,6 +24,8 @@ import {
   Flag,
   Trash2,
   ShieldCheck,
+  MessageSquareWarning,
+  Search,
 } from "lucide-react";
 
 export const metadata = {
@@ -65,66 +67,131 @@ export default async function AdminDashboardPage() {
   const isModerator = perms.role === "MODERATOR";
   const scopeWhere = buildFacultyScopeWhere(perms);
 
-  const [documents, allFaculties, moderatorCount, deletionLogs] = await Promise.all([
-    prisma.document.findMany({
-      where: scopeWhere,
-      orderBy: {
-        createdAt: "desc",
-      },
+  // Moderators strictly see ONLY PENDING documents in their assigned faculty/faculties,
+  // and NEVER receive realName/authorName or app-wide stats/logs.
+  const moderatorWhere = isModerator
+    ? { AND: [{ status: "PENDING" as const }, scopeWhere] }
+    : scopeWhere;
+
+  const baseSelect = {
+    id: true,
+    title: true,
+    type: true,
+    fileUrl: true,
+    status: true,
+    likes: true,
+    createdAt: true,
+    rejectionReason: true,
+    rejectedBy: true,
+    remarkReason: true,
+    remarkBy: true,
+    remarkAt: true,
+    subject: {
       select: {
-        id: true,
-        title: true,
-        type: true,
-        fileUrl: true,
-        status: true,
-        realName: true,
-        authorName: true,
-        likes: true,
-        createdAt: true,
-        rejectionReason: true,
-        rejectedBy: true,
-        remarkReason: true,
-        remarkBy: true,
-        remarkAt: true,
-        subject: {
+        name: true,
+        semester: true,
+        department: {
           select: {
             name: true,
-            semester: true,
-            department: {
+            faculty: {
               select: {
                 name: true,
-                faculty: {
-                  select: {
-                    name: true,
-                    acronym: true,
-                  },
-                },
+                acronym: true,
               },
             },
           },
         },
       },
-    }),
-    prisma.faculty.findMany({
-      orderBy: { acronym: "asc" },
-      select: { id: true, name: true, acronym: true },
-    }),
-    isSuperAdmin ? prisma.admin.count({ where: { role: "MODERATOR" } }) : Promise.resolve(0),
-    isSuperAdmin
-      ? prisma.deletionLog.findMany({
-          take: 6,
-          orderBy: { createdAt: "desc" },
-        })
-      : Promise.resolve([]),
-  ]);
+    },
+  };
 
-  const totalDocuments = documents.length;
-  const pendingCount = documents.filter((d) => d.status === "PENDING").length;
-  const approvedCount = documents.filter((d) => d.status === "APPROVED").length;
-  const rejectedCount = documents.filter((d) => d.status === "REJECTED").length;
-  const flaggedDocs = documents.filter((d) => Boolean(d.remarkReason));
-  const flaggedCount = flaggedDocs.length;
-  const totalLikes = documents.reduce((acc, d) => acc + (d.likes || 0), 0);
+  const [rawDocuments, allFaculties, moderatorCount, deletionLogs, openRemarks] =
+    await Promise.all([
+      isSuperAdmin
+        ? prisma.document.findMany({
+            where: moderatorWhere,
+            orderBy: { createdAt: "desc" },
+            select: {
+              ...baseSelect,
+              realName: true,
+              authorName: true,
+            },
+          })
+        : prisma.document.findMany({
+            where: moderatorWhere,
+            orderBy: { createdAt: "desc" },
+            select: baseSelect,
+          }),
+      prisma.faculty.findMany({
+        orderBy: { acronym: "asc" },
+        select: { id: true, name: true, acronym: true },
+      }),
+      isSuperAdmin
+        ? prisma.admin.count({ where: { role: "MODERATOR" } })
+        : Promise.resolve(0),
+      isSuperAdmin
+        ? prisma.deletionLog.findMany({
+            take: 6,
+            orderBy: { createdAt: "desc" },
+          })
+        : Promise.resolve([]),
+      isSuperAdmin
+        ? prisma.documentRemark.findMany({
+            where: { resolved: false },
+            orderBy: { createdAt: "desc" },
+            take: 25,
+            include: {
+              document: {
+                select: {
+                  id: true,
+                  title: true,
+                  fileUrl: true,
+                  status: true,
+                  subject: {
+                    select: {
+                      department: {
+                        select: {
+                          faculty: { select: { acronym: true } },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          })
+        : Promise.resolve([]),
+    ]);
+
+  const documents: AdminDocItem[] = rawDocuments.map((doc) => ({
+    ...doc,
+    realName:
+      isSuperAdmin && "realName" in doc && typeof doc.realName === "string"
+        ? doc.realName
+        : null,
+    authorName:
+      isSuperAdmin && "authorName" in doc && typeof doc.authorName === "string"
+        ? doc.authorName
+        : null,
+  }));
+
+  const totalDocuments = isSuperAdmin ? documents.length : 0;
+  const pendingCount = isSuperAdmin
+    ? documents.filter((d) => d.status === "PENDING").length
+    : 0;
+  const approvedCount = isSuperAdmin
+    ? documents.filter((d) => d.status === "APPROVED").length
+    : 0;
+  const rejectedCount = isSuperAdmin
+    ? documents.filter((d) => d.status === "REJECTED").length
+    : 0;
+  const flaggedCount = isSuperAdmin
+    ? documents.filter((d) => Boolean(d.remarkReason)).length +
+      openRemarks.filter((r) => !r.documentId).length
+    : 0;
+  const totalLikes = isSuperAdmin
+    ? documents.reduce((acc, d) => acc + (d.likes || 0), 0)
+    : 0;
 
   const typeCounts = {
     COURSE: documents.filter((d) => d.type === "COURSE").length,
@@ -139,7 +206,7 @@ export default async function AdminDashboardPage() {
         perms.allowedFaculties.includes(f.acronym.toUpperCase())
       );
 
-  const recentSubmissions = documents.slice(0, 4);
+  const recentSubmissions = isSuperAdmin ? documents.slice(0, 4) : [];
 
   const permissionPills = [
     perms.canApprove ? "Approuver" : null,
@@ -155,9 +222,9 @@ export default async function AdminDashboardPage() {
         username: perms.username,
         role: perms.role,
       }}
-      pendingCount={pendingCount}
-      totalCount={totalDocuments}
-      moderatorCount={moderatorCount}
+      pendingCount={isSuperAdmin ? pendingCount : 0}
+      totalCount={isSuperAdmin ? totalDocuments : 0}
+      moderatorCount={isSuperAdmin ? moderatorCount : 0}
     >
       <div className="p-4 sm:p-6 lg:p-7 max-w-7xl w-full mx-auto space-y-6">
         {/* Top Header */}
@@ -167,7 +234,7 @@ export default async function AdminDashboardPage() {
               <span>Administration</span>
               <span>/</span>
               <span className="font-semibold text-gray-900">
-                {isModerator ? "Espace Modérateur" : "Vue d'ensemble"}
+                {isModerator ? "File d'attente (Attendant)" : "Vue d'ensemble"}
               </span>
               {isModerator && (
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
@@ -178,7 +245,7 @@ export default async function AdminDashboardPage() {
               )}
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight">
-              {isModerator ? "Modération des Documents" : "Tableau de Bord"}
+              {isModerator ? "Validation des Documents en Attente" : "Tableau de Bord"}
             </h1>
           </div>
 
@@ -204,7 +271,7 @@ export default async function AdminDashboardPage() {
           </div>
         </div>
 
-        {/* Moderator Scope & Permissions Summary */}
+        {/* Moderator Strict Scope Notice (ZERO platform stats or student PII) */}
         {isModerator && (
           <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-blue-50/80 to-indigo-50/50 border border-blue-200/90 text-xs sm:text-sm text-gray-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start gap-3">
@@ -219,7 +286,7 @@ export default async function AdminDashboardPage() {
                   </span>
                 </p>
                 <p className="text-xs text-gray-600 mt-0.5">
-                  Vous consultez exclusivement les documents et informations des étudiants de votre faculté.
+                  Vous examinez uniquement les nouveaux fichiers en attente de validation pour votre faculté (mode anonyme).
                 </p>
               </div>
             </div>
@@ -237,309 +304,344 @@ export default async function AdminDashboardPage() {
           </div>
         )}
 
-        {/* Scoped KPI Cards (Visible for Super Admin AND Scoped Moderators) */}
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
-          <div className="bg-white p-4 sm:p-5 rounded-2xl border border-gray-200/90 shadow-2xs flex flex-col justify-between">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
-                Total Docs
-              </span>
-              <div className="w-8 h-8 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center border border-blue-100">
-                <FileText className="w-4 h-4" />
-              </div>
-            </div>
-            <div>
-              <p className="text-2xl font-extrabold text-gray-900">{totalDocuments}</p>
-              <p className="text-[11px] text-gray-500 mt-1 flex items-center gap-1">
-                <TrendingUp className="w-3 h-3 text-emerald-500" />
-                <span>Périmètre actif</span>
-              </p>
-            </div>
-          </div>
-
-          <div
-            className={`p-4 sm:p-5 rounded-2xl border shadow-2xs flex flex-col justify-between ${
-              pendingCount > 0
-                ? "bg-amber-50/40 border-amber-300"
-                : "bg-white border-gray-200/90"
-            }`}
-          >
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
-                En Attente
-              </span>
-              <div className="w-8 h-8 bg-amber-50 text-amber-600 rounded-xl flex items-center justify-center border border-amber-200">
-                <Clock className="w-4 h-4" />
-              </div>
-            </div>
-            <div>
-              <p className="text-2xl font-extrabold text-amber-600">{pendingCount}</p>
-              <p className="text-[11px] text-amber-800/80 mt-1">
-                {pendingCount > 0 ? "À modérer" : "File vide"}
-              </p>
-            </div>
-          </div>
-
-          <div className="bg-white p-4 sm:p-5 rounded-2xl border border-gray-200/90 shadow-2xs flex flex-col justify-between">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
-                Approuvés
-              </span>
-              <div className="w-8 h-8 bg-emerald-50 text-emerald-600 rounded-xl flex items-center justify-center border border-emerald-100">
-                <CheckCircle2 className="w-4 h-4" />
-              </div>
-            </div>
-            <div>
-              <p className="text-2xl font-extrabold text-emerald-600">{approvedCount}</p>
-              <p className="text-[11px] text-gray-500 mt-1">
-                {totalDocuments > 0
-                  ? `${Math.round((approvedCount / totalDocuments) * 100)}% validés`
-                  : "0% validés"}
-              </p>
-            </div>
-          </div>
-
-          <div className="bg-white p-4 sm:p-5 rounded-2xl border border-gray-200/90 shadow-2xs flex flex-col justify-between">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
-                Rejetés
-              </span>
-              <div className="w-8 h-8 bg-rose-50 text-rose-600 rounded-xl flex items-center justify-center border border-rose-100">
-                <XCircle className="w-4 h-4" />
-              </div>
-            </div>
-            <div>
-              <p className="text-2xl font-extrabold text-rose-600">{rejectedCount}</p>
-              <p className="text-[11px] text-gray-500 mt-1">Avec motif</p>
-            </div>
-          </div>
-
-          <div className="bg-white p-4 sm:p-5 rounded-2xl border border-gray-200/90 shadow-2xs flex flex-col justify-between col-span-2 lg:col-span-1">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
-                {flaggedCount > 0 && isSuperAdmin ? "Signalés" : "Likes"}
-              </span>
-              <div className="w-8 h-8 bg-pink-50 text-pink-600 rounded-xl flex items-center justify-center border border-pink-100">
-                {flaggedCount > 0 && isSuperAdmin ? (
-                  <Flag className="w-4 h-4 text-amber-600" />
-                ) : (
-                  <Heart className="w-4 h-4 text-pink-600 fill-pink-100" />
-                )}
-              </div>
-            </div>
-            <div>
-              <p className="text-2xl font-extrabold text-pink-600">
-                {flaggedCount > 0 && isSuperAdmin ? flaggedCount : totalLikes}
-              </p>
-              <p className="text-[11px] text-gray-500 mt-1">
-                {flaggedCount > 0 && isSuperAdmin
-                  ? "Remarques modérateurs"
-                  : "Engagement"}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Scoped Faculty Breakdown + Activity Feed */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-          <div className="lg:col-span-2 bg-white p-5 rounded-3xl border border-gray-200/90 shadow-xs flex flex-col justify-between space-y-4">
-            <div>
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2">
-                  <Building2 className="w-4 h-4 text-blue-600" />
-                  <h2 className="text-sm font-bold text-gray-900 uppercase tracking-wider">
-                    Répartition par Faculté
-                  </h2>
-                </div>
-                <span className="text-xs font-medium text-gray-400">
-                  {visibleFaculties.length} faculté(s) affichée(s)
-                </span>
-              </div>
-
-              <div
-                className={`grid gap-3 ${
-                  visibleFaculties.length === 1
-                    ? "grid-cols-1 sm:grid-cols-2"
-                    : "grid-cols-2 sm:grid-cols-4"
-                }`}
-              >
-                {visibleFaculties.map((fac) => {
-                  const count = documents.filter(
-                    (d) =>
-                      d.subject?.department?.faculty?.acronym?.toUpperCase() ===
-                      fac.acronym.toUpperCase()
-                  ).length;
-
-                  return (
-                    <div
-                      key={fac.id}
-                      className="p-3.5 rounded-2xl bg-sky-50/70 border border-sky-100 flex flex-col justify-between"
-                    >
-                      <div>
-                        <span className="font-extrabold text-sky-900 block text-xs">
-                          {fac.acronym}
-                        </span>
-                        <span className="text-[10px] text-sky-700 block truncate" title={fac.name}>
-                          {fac.name}
-                        </span>
-                      </div>
-                      <span className="text-xl font-extrabold text-sky-700 mt-2 block">
-                        {count}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="pt-3 border-t border-gray-100">
+        {/* SUPER_ADMIN ONLY: KPI Cards */}
+        {isSuperAdmin && (
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
+            <div className="bg-white p-4 sm:p-5 rounded-2xl border border-gray-200/90 shadow-2xs flex flex-col justify-between">
               <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-bold text-gray-700">Par Type de Ressource</span>
-                <span className="text-[11px] text-gray-400">Total: {totalDocuments}</span>
+                <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                  Total Docs
+                </span>
+                <div className="w-8 h-8 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center border border-blue-100">
+                  <FileText className="w-4 h-4" />
+                </div>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-between">
-                  <span className="text-blue-800 font-medium">Cours</span>
-                  <span className="font-bold text-blue-900">{typeCounts.COURSE}</span>
+              <div>
+                <p className="text-2xl font-extrabold text-gray-900">{totalDocuments}</p>
+                <p className="text-[11px] text-gray-500 mt-1 flex items-center gap-1">
+                  <TrendingUp className="w-3 h-3 text-emerald-500" />
+                  <span>Tous types</span>
+                </p>
+              </div>
+            </div>
+
+            <div
+              className={`p-4 sm:p-5 rounded-2xl border shadow-2xs flex flex-col justify-between ${
+                pendingCount > 0
+                  ? "bg-amber-50/40 border-amber-300"
+                  : "bg-white border-gray-200/90"
+              }`}
+            >
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
+                  En Attente
+                </span>
+                <div className="w-8 h-8 bg-amber-50 text-amber-600 rounded-xl flex items-center justify-center border border-amber-200">
+                  <Clock className="w-4 h-4" />
                 </div>
-                <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-100 flex items-center justify-between">
-                  <span className="text-amber-800 font-medium">Examens</span>
-                  <span className="font-bold text-amber-900">{typeCounts.EXAM}</span>
+              </div>
+              <div>
+                <p className="text-2xl font-extrabold text-amber-600">{pendingCount}</p>
+                <p className="text-[11px] text-amber-800/80 mt-1">
+                  {pendingCount > 0 ? "À modérer" : "File vide"}
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-white p-4 sm:p-5 rounded-2xl border border-gray-200/90 shadow-2xs flex flex-col justify-between">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                  Approuvés
+                </span>
+                <div className="w-8 h-8 bg-emerald-50 text-emerald-600 rounded-xl flex items-center justify-center border border-emerald-100">
+                  <CheckCircle2 className="w-4 h-4" />
                 </div>
-                <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-100 flex items-center justify-between">
-                  <span className="text-emerald-800 font-medium">TD / TP</span>
-                  <span className="font-bold text-emerald-900">{typeCounts.TD_TP}</span>
+              </div>
+              <div>
+                <p className="text-2xl font-extrabold text-emerald-600">{approvedCount}</p>
+                <p className="text-[11px] text-gray-500 mt-1">
+                  {totalDocuments > 0
+                    ? `${Math.round((approvedCount / totalDocuments) * 100)}% validés`
+                    : "0% validés"}
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-white p-4 sm:p-5 rounded-2xl border border-gray-200/90 shadow-2xs flex flex-col justify-between">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                  Rejetés
+                </span>
+                <div className="w-8 h-8 bg-rose-50 text-rose-600 rounded-xl flex items-center justify-center border border-rose-100">
+                  <XCircle className="w-4 h-4" />
                 </div>
-                <div className="p-2.5 rounded-xl bg-purple-50 border border-purple-100 flex items-center justify-between">
-                  <span className="text-purple-800 font-medium">Résumés</span>
-                  <span className="font-bold text-purple-900">{typeCounts.SUMMARY}</span>
+              </div>
+              <div>
+                <p className="text-2xl font-extrabold text-rose-600">{rejectedCount}</p>
+                <p className="text-[11px] text-gray-500 mt-1">Avec motif</p>
+              </div>
+            </div>
+
+            <div className="bg-white p-4 sm:p-5 rounded-2xl border border-gray-200/90 shadow-2xs flex flex-col justify-between col-span-2 lg:col-span-1">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                  {flaggedCount > 0 ? "Remarques" : "Likes"}
+                </span>
+                <div className="w-8 h-8 bg-pink-50 text-pink-600 rounded-xl flex items-center justify-center border border-pink-100">
+                  {flaggedCount > 0 ? (
+                    <Flag className="w-4 h-4 text-amber-600" />
+                  ) : (
+                    <Heart className="w-4 h-4 text-pink-600 fill-pink-100" />
+                  )}
                 </div>
+              </div>
+              <div>
+                <p className="text-2xl font-extrabold text-pink-600">
+                  {flaggedCount > 0 ? flaggedCount : totalLikes}
+                </p>
+                <p className="text-[11px] text-gray-500 mt-1">
+                  {flaggedCount > 0 ? "Signalements ouverts" : "Engagement"}
+                </p>
               </div>
             </div>
           </div>
+        )}
 
-          <div className="bg-white p-5 rounded-3xl border border-gray-200/90 shadow-xs flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2">
-                  <Activity className="w-4 h-4 text-emerald-600" />
-                  <h2 className="text-sm font-bold text-gray-900 uppercase tracking-wider">
-                    Dernières Soumissions
-                  </h2>
+        {/* SUPER_ADMIN ONLY: Faculty Distribution & Activity Feed */}
+        {isSuperAdmin && (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+            <div className="lg:col-span-2 bg-white p-5 rounded-3xl border border-gray-200/90 shadow-xs flex flex-col justify-between space-y-4">
+              <div>
+                <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center gap-2">
+                    <Building2 className="w-4 h-4 text-blue-600" />
+                    <h2 className="text-sm font-bold text-gray-900 uppercase tracking-wider">
+                      Répartition par Faculté (Nador)
+                    </h2>
+                  </div>
+                  <span className="text-xs font-medium text-gray-400">
+                    {visibleFaculties.length} pôles universitaires
+                  </span>
                 </div>
-                <span className="text-[11px] text-gray-400">Temps réel</span>
-              </div>
 
-              {recentSubmissions.length === 0 ? (
-                <p className="text-xs text-gray-400 py-6 text-center">
-                  Aucune activité récente dans votre périmètre.
-                </p>
-              ) : (
-                <div className="space-y-2.5">
-                  {recentSubmissions.map((doc) => {
-                    const isPending = doc.status === "PENDING";
-                    const isApproved = doc.status === "APPROVED";
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  {visibleFaculties.map((fac) => {
+                    const count = documents.filter(
+                      (d) =>
+                        d.subject?.department?.faculty?.acronym?.toUpperCase() ===
+                        fac.acronym.toUpperCase()
+                    ).length;
 
                     return (
                       <div
-                        key={doc.id}
-                        className="flex items-start justify-between gap-2 p-2.5 rounded-xl hover:bg-gray-50 transition border border-transparent hover:border-gray-100"
+                        key={fac.id}
+                        className="p-3.5 rounded-2xl bg-sky-50/70 border border-sky-100 flex flex-col justify-between"
                       >
-                        <div className="min-w-0">
-                          <p
-                            className="text-xs font-bold text-gray-900 truncate"
-                            title={doc.title}
-                          >
-                            {doc.title}
-                          </p>
-                          <div className="flex items-center gap-1.5 text-[10px] text-gray-500 mt-0.5">
-                            <span className="font-semibold text-blue-600">
-                              {doc.subject?.department?.faculty?.acronym || "N/A"}
-                            </span>
-                            <span>•</span>
-                            <span className="truncate max-w-[110px]">
-                              {doc.authorName || doc.realName}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-col items-end shrink-0">
-                          <span
-                            className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
-                              isPending
-                                ? "bg-amber-50 text-amber-700 border border-amber-200"
-                                : isApproved
-                                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                                  : "bg-rose-50 text-rose-700 border border-rose-200"
-                            }`}
-                          >
-                            {isPending ? "Attente" : isApproved ? "Validé" : "Rejeté"}
+                        <div>
+                          <span className="font-extrabold text-sky-900 block text-xs">
+                            {fac.acronym}
                           </span>
-                          <span className="text-[9px] text-gray-400 mt-0.5">
-                            {formatRelativeTime(doc.createdAt)}
+                          <span className="text-[10px] text-sky-700 block truncate" title={fac.name}>
+                            {fac.name}
                           </span>
                         </div>
+                        <span className="text-xl font-extrabold text-sky-700 mt-2 block">
+                          {count}
+                        </span>
                       </div>
                     );
                   })}
                 </div>
-              )}
+              </div>
+
+              <div className="pt-3 border-t border-gray-100">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-bold text-gray-700">Par Type de Ressource</span>
+                  <span className="text-[11px] text-gray-400">Total: {totalDocuments}</span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                  <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-between">
+                    <span className="text-blue-800 font-medium">Cours</span>
+                    <span className="font-bold text-blue-900">{typeCounts.COURSE}</span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-100 flex items-center justify-between">
+                    <span className="text-amber-800 font-medium">Examens</span>
+                    <span className="font-bold text-amber-900">{typeCounts.EXAM}</span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-100 flex items-center justify-between">
+                    <span className="text-emerald-800 font-medium">TD / TP</span>
+                    <span className="font-bold text-emerald-900">{typeCounts.TD_TP}</span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-purple-50 border border-purple-100 flex items-center justify-between">
+                    <span className="text-purple-800 font-medium">Résumés</span>
+                    <span className="font-bold text-purple-900">{typeCounts.SUMMARY}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-white p-5 rounded-3xl border border-gray-200/90 shadow-xs flex flex-col justify-between">
+              <div>
+                <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center gap-2">
+                    <Activity className="w-4 h-4 text-emerald-600" />
+                    <h2 className="text-sm font-bold text-gray-900 uppercase tracking-wider">
+                      Dernières Soumissions
+                    </h2>
+                  </div>
+                  <span className="text-[11px] text-gray-400">Temps réel</span>
+                </div>
+
+                {recentSubmissions.length === 0 ? (
+                  <p className="text-xs text-gray-400 py-6 text-center">
+                    Aucune activité récente.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {recentSubmissions.map((doc) => {
+                      const isPending = doc.status === "PENDING";
+                      const isApproved = doc.status === "APPROVED";
+
+                      return (
+                        <div
+                          key={doc.id}
+                          className="flex items-start justify-between gap-2 p-2.5 rounded-xl hover:bg-gray-50 transition border border-transparent hover:border-gray-100"
+                        >
+                          <div className="min-w-0">
+                            <p
+                              className="text-xs font-bold text-gray-900 truncate"
+                              title={doc.title}
+                            >
+                              {doc.title}
+                            </p>
+                            <div className="flex items-center gap-1.5 text-[10px] text-gray-500 mt-0.5">
+                              <span className="font-semibold text-blue-600">
+                                {doc.subject?.department?.faculty?.acronym || "N/A"}
+                              </span>
+                              <span>•</span>
+                              <span className="truncate max-w-[110px]">
+                                {doc.authorName || doc.realName || "Étudiant"}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-col items-end shrink-0">
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                                isPending
+                                  ? "bg-amber-50 text-amber-700 border border-amber-200"
+                                  : isApproved
+                                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                    : "bg-rose-50 text-rose-700 border border-rose-200"
+                              }`}
+                            >
+                              {isPending ? "Attente" : isApproved ? "Validé" : "Rejeté"}
+                            </span>
+                            <span className="text-[9px] text-gray-400 mt-0.5">
+                              {formatRelativeTime(doc.createdAt)}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
-        </div>
+        )}
 
-        {/* Super Admin Alert Panel: Moderator Flagged Remarks */}
-        {isSuperAdmin && flaggedDocs.length > 0 && (
+        {/* SUPER_ADMIN ONLY: Public + Moderator Remarks & Reports Panel */}
+        {isSuperAdmin && openRemarks.length > 0 && (
           <div className="rounded-3xl border-2 border-amber-300 bg-amber-50/70 p-5 shadow-xs space-y-3">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-xl bg-amber-500 text-white flex items-center justify-center shadow-xs">
-                  <Flag className="w-4 h-4" />
+                  <MessageSquareWarning className="w-4 h-4" />
                 </div>
                 <div>
                   <h2 className="text-sm sm:text-base font-bold text-amber-950">
-                    Remarques des Modérateurs ({flaggedDocs.length})
+                    Remarques des Modérateurs &amp; Utilisateurs ({openRemarks.length})
                   </h2>
                   <p className="text-xs text-amber-800">
-                    Documents signalés comme non sérieux ou à supprimer — votre décision finale est requise.
+                    Signalements de documents inadaptés, mal classés ou recherches sans résultat — votre décision finale est requise.
                   </p>
                 </div>
               </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {flaggedDocs.map((doc) => (
-                <div
-                  key={doc.id}
-                  className="bg-white rounded-2xl border border-amber-200 p-4 flex flex-col justify-between gap-3"
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2 mb-1">
-                      <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200">
-                        {doc.subject?.department?.faculty?.acronym || "UMP"}
-                      </span>
-                      <span className="text-[11px] text-gray-500">
-                        Par <strong>@{doc.remarkBy || "modérateur"}</strong>
-                      </span>
-                    </div>
-                    <h3 className="font-bold text-sm text-gray-900 truncate" title={doc.title}>
-                      {doc.title}
-                    </h3>
-                    <p className="text-xs text-amber-900 bg-amber-50 border border-amber-100 rounded-xl p-2.5 mt-2">
-                      &laquo; {doc.remarkReason} &raquo;
-                    </p>
-                  </div>
+              {openRemarks.map((rem) => {
+                const isPublic = rem.source === "PUBLIC";
+                const facultyAcronym =
+                  rem.document?.subject?.department?.faculty?.acronym || null;
 
-                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">
-                    <DismissRemarkButton documentId={doc.id} />
-                    <DeleteButton
-                      documentId={doc.id}
-                      documentUrl={doc.fileUrl}
-                      documentTitle={doc.title}
-                    />
+                return (
+                  <div
+                    key={rem.id}
+                    className="bg-white rounded-2xl border border-amber-200 p-4 flex flex-col justify-between gap-3"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                              isPublic
+                                ? "bg-indigo-50 text-indigo-800 border-indigo-200"
+                                : "bg-amber-100 text-amber-900 border-amber-300"
+                            }`}
+                          >
+                            {isPublic ? "Visiteur / Public" : `Modérateur @${rem.authorLabel}`}
+                          </span>
+                          {facultyAcronym && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200">
+                              {facultyAcronym}
+                            </span>
+                          )}
+                          {!rem.document && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded bg-gray-100 text-gray-700 border border-gray-200">
+                              <Search className="w-2.5 h-2.5" />
+                              Recherche / Manque
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[10px] text-gray-400">
+                          {formatRelativeTime(rem.createdAt)}
+                        </span>
+                      </div>
+
+                      {rem.document ? (
+                        <h3
+                          className="font-bold text-sm text-gray-900 truncate"
+                          title={rem.document.title}
+                        >
+                          {rem.document.title}
+                        </h3>
+                      ) : rem.searchContext ? (
+                        <p className="text-xs font-semibold text-gray-700">
+                          Filtres recherchés :{" "}
+                          <span className="text-blue-700">{rem.searchContext}</span>
+                        </p>
+                      ) : null}
+
+                      <p className="text-xs text-amber-950 bg-amber-50 border border-amber-100 rounded-xl p-2.5 mt-2">
+                        &laquo; {rem.reason} &raquo;
+                      </p>
+                    </div>
+
+                    <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">
+                      <DismissRemarkButton remarkId={rem.id} />
+                      {rem.document && (
+                        <DeleteButton
+                          documentId={rem.document.id}
+                          documentUrl={rem.document.fileUrl}
+                          documentTitle={rem.document.title}
+                        />
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
@@ -551,20 +653,26 @@ export default async function AdminDashboardPage() {
               <div className="flex items-center gap-2">
                 <Layers className="w-4 h-4 text-blue-600" />
                 <h2 className="text-base font-bold text-gray-900">
-                  Catalogue des Documents Académiques
+                  {isModerator
+                    ? "Documents à valider (File d'attente)"
+                    : "Catalogue des Documents Académiques"}
                 </h2>
               </div>
               <p className="text-xs text-gray-500 mt-0.5">
-                Recherchez, prévisualisez, améliorez et modérez les ressources selon vos autorisations.
+                {isModerator
+                  ? "Consultez les documents en attente dans votre faculté et appliquez les actions autorisées."
+                  : "Recherchez, prévisualisez, améliorez et modérez les ressources."}
               </p>
             </div>
 
-            <div className="text-xs font-semibold text-gray-700 bg-white px-3 py-1.5 rounded-xl border border-gray-200 shadow-2xs self-start sm:self-auto flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-blue-600" />
-              <span>
-                Total : <strong className="text-gray-900">{documents.length}</strong>
-              </span>
-            </div>
+            {isSuperAdmin && (
+              <div className="text-xs font-semibold text-gray-700 bg-white px-3 py-1.5 rounded-xl border border-gray-200 shadow-2xs self-start sm:self-auto flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-blue-600" />
+                <span>
+                  Total : <strong className="text-gray-900">{documents.length}</strong>
+                </span>
+              </div>
+            )}
           </div>
 
           <AdminDocumentsTable
@@ -580,7 +688,7 @@ export default async function AdminDashboardPage() {
             <div className="px-5 py-4 border-b border-gray-100 bg-gray-50/60 flex items-center gap-2">
               <Trash2 className="w-4 h-4 text-rose-600" />
               <h2 className="text-sm font-bold text-gray-900">
-                Journal récent des suppressions & motifs
+                Journal récent des suppressions &amp; motifs
               </h2>
             </div>
             <div className="divide-y divide-gray-100">

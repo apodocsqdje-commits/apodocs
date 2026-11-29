@@ -45,8 +45,8 @@ export type AdminDocItem = {
   type: string;
   fileUrl: string;
   status: string;
-  realName: string;
-  authorName: string | null;
+  realName?: string | null;
+  authorName?: string | null;
   likes: number;
   createdAt: string | Date;
   rejectionReason?: string | null;
@@ -174,8 +174,12 @@ export default function AdminDocumentsTable({
       .filter((doc) => {
         if (q) {
           const matchTitle = doc.title.toLowerCase().includes(q);
-          const matchRealName = doc.realName?.toLowerCase().includes(q);
-          const matchAuthorName = doc.authorName?.toLowerCase().includes(q);
+          const matchRealName = isSuperAdmin
+            ? Boolean(doc.realName?.toLowerCase().includes(q))
+            : false;
+          const matchAuthorName = isSuperAdmin
+            ? Boolean(doc.authorName?.toLowerCase().includes(q))
+            : false;
           const matchSubject = doc.subject?.name?.toLowerCase().includes(q);
           const matchDept = doc.subject?.department?.name?.toLowerCase().includes(q);
           const matchFaculty = doc.subject?.department?.faculty?.acronym
@@ -397,7 +401,11 @@ export default function AdminDocumentsTable({
               <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
-                placeholder="Rechercher par titre, étudiant, matière, filière..."
+                placeholder={
+                  isSuperAdmin
+                    ? "Rechercher par titre, étudiant, matière, filière..."
+                    : "Rechercher par titre, matière, filière..."
+                }
                 value={searchQuery}
                 onChange={(e) => {
                   setSearchQuery(e.target.value);
@@ -417,8 +425,9 @@ export default function AdminDocumentsTable({
               )}
             </div>
 
-            {/* Quick Status Tabs */}
-            <div className="flex items-center gap-1 p-1 bg-gray-100/80 rounded-xl border border-gray-200/70 self-start lg:self-auto overflow-x-auto max-w-full">
+            {/* Quick Status Tabs (SUPER_ADMIN only — Moderators only review Attendant) */}
+            {isSuperAdmin && (
+              <div className="flex items-center gap-1 p-1 bg-gray-100/80 rounded-xl border border-gray-200/70 self-start lg:self-auto overflow-x-auto max-w-full">
               <button
                 type="button"
                 onClick={() => {
@@ -542,7 +551,8 @@ export default function AdminDocumentsTable({
                   )}
                 </button>
               )}
-            </div>
+              </div>
+            )}
           </div>
 
           {/* Secondary Dropdown Filters */}
@@ -623,24 +633,26 @@ export default function AdminDocumentsTable({
               )}
             </div>
 
-            <div className="flex items-center gap-3 self-end sm:self-auto flex-wrap">
-              <div className="text-xs text-gray-500">
-                Affichage de{" "}
-                <span className="font-bold text-gray-900">{filteredDocuments.length}</span> sur{" "}
-                {documents.length} document{documents.length > 1 ? "s" : ""}
-              </div>
+            {isSuperAdmin && (
+              <div className="flex items-center gap-3 self-end sm:self-auto flex-wrap">
+                <div className="text-xs text-gray-500">
+                  Affichage de{" "}
+                  <span className="font-bold text-gray-900">{filteredDocuments.length}</span> sur{" "}
+                  {documents.length} document{documents.length > 1 ? "s" : ""}
+                </div>
 
-              {filteredDocuments.length > 0 && (
-                <button
-                  type="button"
-                  onClick={exportToCSV}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-xs font-semibold shadow-2xs hover:shadow-xs transition cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5 text-blue-600" />
-                  <span>Exporter CSV</span>
-                </button>
-              )}
-            </div>
+                {filteredDocuments.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={exportToCSV}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-xs font-semibold shadow-2xs hover:shadow-xs transition cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5 text-blue-600" />
+                    <span>Exporter CSV</span>
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -763,7 +775,7 @@ export default function AdminDocumentsTable({
                     Faculté & Module
                   </th>
                   <th scope="col" className="px-2.5 py-3">
-                    Auteur & Date
+                    {isSuperAdmin ? "Auteur & Date" : "Date de dépôt"}
                   </th>
                   <th scope="col" className="px-3 py-3 text-right">
                     Actions
@@ -963,31 +975,39 @@ export default function AdminDocumentsTable({
                         </div>
                       </td>
 
-                      {/* Author + Date + Likes */}
+                      {/* Author (SUPER_ADMIN only) + Date */}
                       <td className="px-2.5 py-3 align-top">
                         <div className="space-y-1">
-                          <span
-                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-semibold bg-amber-50 text-amber-900 border border-amber-200/90 max-w-[155px] truncate"
-                            title="Nom réel confidentiel"
-                          >
-                            <Lock className="w-3 h-3 text-amber-600 shrink-0" />
-                            <span className="font-mono truncate">{doc.realName}</span>
-                          </span>
-                          <div className="flex items-center gap-1 text-[11px] text-gray-600">
-                            <User className="w-3 h-3 text-blue-500 shrink-0" />
-                            <span className="truncate max-w-[125px]">
-                              {doc.authorName || "طالب"}
-                            </span>
-                          </div>
+                          {isSuperAdmin && (
+                            <>
+                              {doc.realName && (
+                                <span
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-semibold bg-amber-50 text-amber-900 border border-amber-200/90 max-w-[155px] truncate"
+                                  title="Nom réel confidentiel"
+                                >
+                                  <Lock className="w-3 h-3 text-amber-600 shrink-0" />
+                                  <span className="font-mono truncate">{doc.realName}</span>
+                                </span>
+                              )}
+                              <div className="flex items-center gap-1 text-[11px] text-gray-600">
+                                <User className="w-3 h-3 text-blue-500 shrink-0" />
+                                <span className="truncate max-w-[125px]">
+                                  {doc.authorName || "طالب"}
+                                </span>
+                              </div>
+                            </>
+                          )}
                           <div className="flex items-center gap-2 text-[10px] text-gray-400">
                             <span className="inline-flex items-center gap-1">
                               <Calendar className="w-3 h-3" />
                               {formatDocumentDate(doc.createdAt)}
                             </span>
-                            <span className="inline-flex items-center gap-0.5">
-                              <Heart className="w-3 h-3 text-rose-500 fill-rose-100" />
-                              {likesCount}
-                            </span>
+                            {isSuperAdmin && (
+                              <span className="inline-flex items-center gap-0.5">
+                                <Heart className="w-3 h-3 text-rose-500 fill-rose-100" />
+                                {likesCount}
+                              </span>
+                            )}
                           </div>
                         </div>
                       </td>

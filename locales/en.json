@@ -261,5 +261,29 @@
     "search": "Search...",
     "status": "Status",
     "actions": "Actions"
+  },
+  "remark": {
+    "button_label": "Remark",
+    "search_btn_label": "Send Remark",
+    "button_tooltip": "Report a misplaced, missing, or inappropriate document",
+    "sent_short": "Remark sent",
+    "doc_modal_title": "Send a remark about:",
+    "doc_modal_subtitle": "Is this file inappropriate or in the wrong place? Explain why for the administrator.",
+    "search_modal_title": "Send a search / missing file remark",
+    "search_modal_subtitle": "Didn't find what you were searching for, or files are misplaced? Tell the admin why.",
+    "submit_btn": "Submit Remark",
+    "presets_heading": "Common reasons",
+    "reason_label": "Your remark & reason *",
+    "placeholder": "Explain what is misplaced, inappropriate, or missing...",
+    "error_min_length": "Please write your remark and reason (at least 3 characters).",
+    "error_submit": "Unable to submit your remark right now.",
+    "preset_wrong_place": "Wrong place (wrong faculty, track, or module)",
+    "preset_inappropriate": "Inappropriate or unserious content",
+    "preset_unreadable": "Unreadable, blurry, or incomplete file",
+    "preset_duplicate": "Duplicate or does not match title",
+    "preset_not_found": "Searched document was not found",
+    "preset_wrong_section": "Listed files do not belong in this section",
+    "preset_missing_exam": "Missing exams or notes for this subject",
+    "preset_wrong_module_name": "Wrong module or track naming"
   }
 }

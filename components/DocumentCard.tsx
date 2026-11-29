@@ -11,6 +11,7 @@ import {
   Download,
 } from "lucide-react";
 import LikeButton from "./LikeButton";
+import PublicRemarkButton from "./PublicRemarkButton";
 import { PreviewDocumentData } from "./DocumentPreviewModal";
 import { useI18n } from "@/lib/i18nContext";
 
@@ -235,8 +236,14 @@ export default function DocumentCard({ document, compact = false, onPreview }: D
             </span>
           </div>
 
-          {/* View / Preview / Direct Download Buttons */}
-          <div className="flex items-center gap-1.5 shrink-0 relative z-10">
+          {/* View / Preview / Direct Download / Remark Buttons */}
+          <div className="flex items-center gap-1 shrink-0 relative z-10">
+            <PublicRemarkButton
+              documentId={document.id}
+              documentTitle={document.title}
+              variant="icon"
+            />
+
             <a
               href={`/api/documents/${document.id}/download`}
               download

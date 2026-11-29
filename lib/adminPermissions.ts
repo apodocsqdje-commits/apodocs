@@ -136,6 +136,7 @@ export async function verifyDocumentScope(
     select: {
       id: true,
       title: true,
+      status: true,
       fileUrl: true,
       authorName: true,
       subject: {
@@ -156,6 +157,14 @@ export async function verifyDocumentScope(
 
   if (!doc) {
     return { ok: false, error: "Document introuvable." };
+  }
+
+  if (perms.role === "MODERATOR" && doc.status !== "PENDING") {
+    return {
+      ok: false,
+      error:
+        "Accès restreint : Les modérateurs ne peuvent traiter que les documents en attente (Attendant).",
+    };
   }
 
   const facultyAcronym = doc.subject?.department?.faculty?.acronym || null;

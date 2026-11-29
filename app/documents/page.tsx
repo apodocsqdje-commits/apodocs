@@ -105,6 +105,16 @@ async function DocumentsContent({ searchParams }: { searchParams: SearchParamsPr
     search || faculty || filiere || semester || moduleName || docType
   );
 
+  const searchContextParts = [
+    search ? `Recherche: "${search}"` : null,
+    faculty ? `Faculté: ${faculty}` : null,
+    filiere ? `Filière: ${resolveFiliereName(filiere)}` : null,
+    semester ? `Semestre: ${semester}` : null,
+    moduleName ? `Module: ${moduleName}` : null,
+    docType ? `Type: ${docType}` : null,
+  ].filter(Boolean);
+  const searchSummary = searchContextParts.join(" | ") || null;
+
   return (
     <DocumentsExplorerView
       documents={documents}
@@ -113,6 +123,7 @@ async function DocumentsContent({ searchParams }: { searchParams: SearchParamsPr
       totalPages={totalPages}
       pageSize={PAGE_SIZE}
       hasFiltersApplied={hasFiltersApplied}
+      searchSummary={searchSummary}
     />
   );
 }

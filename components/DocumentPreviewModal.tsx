@@ -18,6 +18,7 @@ import ApproveButton from "./ApproveButton";
 import RejectButton from "./RejectButton";
 import DeleteButton from "./DeleteButton";
 import FlagButton from "./FlagButton";
+import PublicRemarkButton from "./PublicRemarkButton";
 import EnhanceQualityButton from "./EnhanceQualityButton";
 import PdfCanvasViewer from "./PdfCanvasViewer";
 import { DismissRemarkButton } from "./SuperAdminRemarkActions";
@@ -219,12 +220,16 @@ export default function DocumentPreviewModal({
                   </span>
                 </>
               )}
-              <span>•</span>
-              <span className="inline-flex items-center gap-1">
-                <User className="w-3 h-3 text-blue-500" />
-                <span>{document.authorName || t("card.default_author", "طالب")}</span>
-              </span>
-              {isAdmin && document.realName && (
+              {(!isAdmin || isSuperAdmin) && (
+                <>
+                  <span>•</span>
+                  <span className="inline-flex items-center gap-1">
+                    <User className="w-3 h-3 text-blue-500" />
+                    <span>{document.authorName || t("card.default_author", "طالب")}</span>
+                  </span>
+                </>
+              )}
+              {isSuperAdmin && document.realName && (
                 <span className="inline-flex items-center gap-1 font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded text-[10px]">
                   <Lock className="w-2.5 h-2.5 text-amber-600" />
                   <span>
@@ -236,8 +241,18 @@ export default function DocumentPreviewModal({
           </div>
 
           {/* Action buttons */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 self-end sm:self-center">
-            <LikeButton documentId={document.id} initialLikes={document.likes || 0} size="sm" />
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 self-end sm:self-center flex-wrap">
+            {(!isAdmin || isSuperAdmin) && (
+              <LikeButton documentId={document.id} initialLikes={document.likes || 0} size="sm" />
+            )}
+
+            {!isAdmin && (
+              <PublicRemarkButton
+                documentId={document.id}
+                documentTitle={document.title}
+                variant="button"
+              />
+            )}
 
             <button
               type="button"

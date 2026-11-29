@@ -14,6 +14,7 @@ import {
   User,
 } from "lucide-react";
 import LikeButton from "./LikeButton";
+import PublicRemarkButton from "./PublicRemarkButton";
 import { useI18n } from "@/lib/i18nContext";
 
 export interface ViewerDocumentInfo {
@@ -173,12 +174,18 @@ export default function DocumentViewerHeader({
       </div>
 
       {/* Right: Actions */}
-      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 self-end sm:self-center">
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 self-end sm:self-center flex-wrap">
         <LikeButton
           documentId={document.id}
           initialLikes={document.likes || 0}
           size="sm"
           showLabel={true}
+        />
+
+        <PublicRemarkButton
+          documentId={document.id}
+          documentTitle={document.title}
+          variant="button"
         />
 
         <span className="hidden lg:inline-flex items-center gap-1.5 text-xs text-gray-700 bg-gray-50 border border-gray-200/80 px-2.5 py-1.5 rounded-lg">

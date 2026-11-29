@@ -9,6 +9,11 @@ interface ModerationReasonModalProps {
   title: string;
   subtitle?: string;
   confirmLabel: string;
+  cancelLabel?: string;
+  presetsHeading?: string;
+  reasonFieldLabel?: string;
+  placeholder?: string;
+  errorMinLengthText?: string;
   presetReasons: string[];
   required?: boolean;
   isLoading?: boolean;
@@ -21,6 +26,11 @@ function ModerationReasonModalContent({
   title,
   subtitle,
   confirmLabel,
+  cancelLabel = "Annuler",
+  presetsHeading = "Motifs rapides",
+  reasonFieldLabel,
+  placeholder,
+  errorMinLengthText = "Veuillez écrire un motif clair (minimum 3 caractères).",
   presetReasons,
   required = true,
   isLoading = false,
@@ -45,7 +55,7 @@ function ModerationReasonModalContent({
     e.preventDefault();
     const trimmed = reason.trim();
     if (required && trimmed.length < 3) {
-      setError("Veuillez écrire un motif clair (minimum 3 caractères).");
+      setError(errorMinLengthText);
       return;
     }
     setError(null);
@@ -57,8 +67,15 @@ function ModerationReasonModalContent({
       className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150"
       role="dialog"
       aria-modal="true"
+      onClick={(e) => {
+        e.stopPropagation();
+        if (!isLoading) onCancel();
+      }}
     >
-      <div className="bg-white w-full max-w-md rounded-2xl border border-gray-200 shadow-2xl overflow-hidden text-left">
+      <div
+        className="bg-white w-full max-w-md rounded-2xl border border-gray-200 shadow-2xl overflow-hidden text-start"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="px-5 py-4 border-b border-gray-100 flex items-start justify-between gap-3">
           <div className="flex items-start gap-3">
             <div
@@ -85,7 +102,7 @@ function ModerationReasonModalContent({
             onClick={onCancel}
             disabled={isLoading}
             className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition cursor-pointer"
-            aria-label="Fermer"
+            aria-label={cancelLabel}
           >
             <X className="w-4 h-4" />
           </button>
@@ -95,7 +112,7 @@ function ModerationReasonModalContent({
           {presetReasons.length > 0 && (
             <div>
               <span className="block text-[11px] font-semibold uppercase tracking-wider text-gray-500 mb-2">
-                Motifs rapides
+                {presetsHeading}
               </span>
               <div className="flex flex-wrap gap-1.5">
                 {presetReasons.map((preset) => (
@@ -121,7 +138,8 @@ function ModerationReasonModalContent({
 
           <div>
             <label className="block text-xs font-semibold text-gray-700 mb-1.5">
-              {required ? "Motif / Remarque (obligatoire) *" : "Motif (optionnel)"}
+              {reasonFieldLabel ||
+                (required ? "Motif / Remarque (obligatoire) *" : "Motif (optionnel)")}
             </label>
             <textarea
               rows={3}
@@ -131,9 +149,10 @@ function ModerationReasonModalContent({
                 if (error) setError(null);
               }}
               placeholder={
-                isFlag
-                  ? "Ex : Document non sérieux, contenu hors programme, pages blanches... À supprimer."
-                  : "Ex : Pages floues / illisibles, mauvaise filière, fichier en double..."
+                placeholder ||
+                (isFlag
+                  ? "Ex : Document non sérieux, mal classé, contenu inapproprié..."
+                  : "Ex : Pages floues / illisibles, mauvaise filière, fichier en double...")
               }
               className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-gray-300 bg-gray-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
             />
@@ -152,7 +171,7 @@ function ModerationReasonModalContent({
               disabled={isLoading}
               className="px-3.5 py-2 rounded-xl text-xs font-semibold text-gray-600 hover:text-gray-900 hover:bg-gray-100 transition cursor-pointer"
             >
-              Annuler
+              {cancelLabel}
             </button>
             <button
               type="submit"

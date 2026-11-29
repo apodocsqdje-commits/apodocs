@@ -261,5 +261,29 @@
     "search": "Rechercher...",
     "status": "Statut",
     "actions": "Actions"
+  },
+  "remark": {
+    "button_label": "Remarque",
+    "search_btn_label": "Faire une remarque",
+    "button_tooltip": "Signaler un document mal classé, manquant ou inapproprié",
+    "sent_short": "Remarque envoyée",
+    "doc_modal_title": "Faire une remarque sur :",
+    "doc_modal_subtitle": "Ce document ne convient pas ou n'est pas à sa place ? Expliquez la raison à l'administrateur.",
+    "search_modal_title": "Signaler un manque ou un problème de classement",
+    "search_modal_subtitle": "Vous n'avez pas trouvé ce que vous cherchez ou les fichiers ne sont pas au bon endroit ? Décrivez le problème avec la raison.",
+    "submit_btn": "Envoyer la remarque",
+    "presets_heading": "Raisons fréquentes",
+    "reason_label": "Votre remarque et la raison *",
+    "placeholder": "Expliquez pourquoi ce document ou ce résultat n'est pas à sa place ou ce qui manque...",
+    "error_min_length": "Veuillez écrire votre remarque et la raison (minimum 3 caractères).",
+    "error_submit": "Impossible d'envoyer la remarque pour le moment.",
+    "preset_wrong_place": "Mal classé (mauvaise faculté, filière ou module)",
+    "preset_inappropriate": "Contenu inapproprié ou non sérieux",
+    "preset_unreadable": "Document illisible, flou ou incomplet",
+    "preset_duplicate": "Doublon ou fichier qui ne correspond pas au titre",
+    "preset_not_found": "Document recherché introuvable",
+    "preset_wrong_section": "Les fichiers trouvés ne sont pas à leur place",
+    "preset_missing_exam": "Examens / TD manquants pour cette matière",
+    "preset_wrong_module_name": "Erreur dans le nom du module ou de la filière"
   }
 }

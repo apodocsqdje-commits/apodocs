@@ -55,7 +55,8 @@ model Document {
   remarkReason    String?
   remarkBy        String?
   remarkAt        DateTime?
-  subject         Subject   @relation(fields: [subjectId], references: [id])
+  subject         Subject          @relation(fields: [subjectId], references: [id])
+  remarks         DocumentRemark[]
 
   @@index([status, createdAt(sort: Desc)])
   @@index([status, type])
@@ -93,6 +94,21 @@ model DeletionLog {
   createdAt     DateTime @default(now())
 
   @@index([createdAt(sort: Desc)])
+}
+
+model DocumentRemark {
+  id            String    @id @default(cuid())
+  documentId    String?
+  document      Document? @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  reason        String
+  searchContext String?
+  source        String    @default("PUBLIC")
+  authorLabel   String    @default("Visiteur")
+  resolved      Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+
+  @@index([resolved, createdAt(sort: Desc)])
+  @@index([documentId])
 }
 
 enum DocType {
