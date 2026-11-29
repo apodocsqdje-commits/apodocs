@@ -285,5 +285,12 @@
     "preset_wrong_section": "Listed files do not belong in this section",
     "preset_missing_exam": "Missing exams or notes for this subject",
     "preset_wrong_module_name": "Wrong module or track naming"
+  },
+  "footer": {
+    "tagline": "Collaborative academic platform for faculty students in Nador (Mohammed Premier University).",
+    "campus": "Nador Campus • FSAN • FEGN • FSJPN • FLLAN",
+    "copy_email": "Copy email address",
+    "contact_btn": "Contact Us",
+    "rights": "Open and free student initiative."
   }
 }

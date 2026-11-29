@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { I18nProvider } from "@/lib/i18nContext";
 import PwaManager from "@/components/PwaManager";
+import Footer from "@/components/Footer";
 
 export const viewport: Viewport = {
   themeColor: "#2563eb",
@@ -39,7 +40,10 @@ export default function RootLayout({
     <html lang="fr" className="h-full antialiased">
       <body className="min-h-full flex flex-col font-sans">
         <I18nProvider>
-          <div className="min-h-screen bg-gray-50">{children}</div>
+          <div className="min-h-screen bg-gray-50 flex flex-col">
+            <div className="flex-1 flex flex-col">{children}</div>
+            <Footer />
+          </div>
           <PwaManager />
         </I18nProvider>
       </body>

@@ -11,6 +11,7 @@ import {
   UploadCloud,
   FolderSearch,
   CheckCircle2,
+  Mail,
 } from "lucide-react";
 import { useI18n } from "@/lib/i18nContext";
 
@@ -174,6 +175,13 @@ export default function AboutView() {
             <FolderSearch className="w-4 h-4" />
             <span>{t("hero.browse_all", "Explorer les documents")}</span>
           </Link>
+          <a
+            href="mailto:contact@apodocs.qd.ge?subject=Contact%20ApoDocs%20Nador"
+            className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-white/15 hover:bg-white/25 text-white font-semibold text-xs sm:text-sm border border-white/30 transition cursor-pointer select-none active:scale-95"
+          >
+            <Mail className="w-4 h-4" />
+            <span>{t("footer.contact_btn", "Nous contacter")} (contact@apodocs.qd.ge)</span>
+          </a>
         </div>
       </div>
     </main>

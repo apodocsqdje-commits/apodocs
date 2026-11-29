@@ -285,5 +285,12 @@
     "preset_wrong_section": "Les fichiers trouvés ne sont pas à leur place",
     "preset_missing_exam": "Examens / TD manquants pour cette matière",
     "preset_wrong_module_name": "Erreur dans le nom du module ou de la filière"
+  },
+  "footer": {
+    "tagline": "Plateforme académique collaborative pour les étudiants des facultés de Nador (Université Mohammed Premier).",
+    "campus": "Campus de Nador • FSAN • FEGN • FSJPN • FLLAN",
+    "copy_email": "Copier l'e-mail",
+    "contact_btn": "Nous contacter",
+    "rights": "Projet étudiant ouvert et gratuit."
   }
 }
