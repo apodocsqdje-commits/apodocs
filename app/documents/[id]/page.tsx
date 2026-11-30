@@ -44,7 +44,9 @@ export default async function DocumentViewerPage({ params }: DocumentViewerPageP
     (/\.(png|jpe?g|webp|gif|svg)($|\?)/i.test(document.fileUrl) ||
       document.fileUrl.includes("/image/upload/"));
 
-  const viewerUrl = isPdf ? `/api/documents/${document.id}/download?inline=1` : document.fileUrl;
+  const viewerUrl = document.fileUrl;
+  const fallbackUrl = isPdf ? `/api/documents/${document.id}/download?inline=1` : undefined;
+  const downloadUrl = `/api/documents/${document.id}/download`;
 
   return (
     <DocumentViewerShell
@@ -62,6 +64,8 @@ export default async function DocumentViewerPage({ params }: DocumentViewerPageP
         semester: subject?.semester,
       }}
       viewerUrl={viewerUrl}
+      fallbackUrl={fallbackUrl}
+      downloadUrl={downloadUrl}
       isImage={isImage}
     />
   );

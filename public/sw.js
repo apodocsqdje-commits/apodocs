@@ -1,4 +1,4 @@
-const CACHE_NAME = "apodocs-pwa-v1";
+const CACHE_NAME = "apodocs-pwa-v2";
 const CORE_ASSETS = [
   "/offline.html",
   "/icon-192x192.png",
@@ -58,7 +58,8 @@ self.addEventListener("fetch", (event) => {
   if (
     url.pathname.startsWith("/_next/static/") ||
     url.pathname.startsWith("/icon") ||
-    url.pathname === "/apple-touch-icon.png"
+    url.pathname === "/apple-touch-icon.png" ||
+    url.pathname === "/pdf.worker.min.mjs"
   ) {
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {

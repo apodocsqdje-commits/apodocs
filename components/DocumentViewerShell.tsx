@@ -9,12 +9,16 @@ import { useI18n } from "@/lib/i18nContext";
 interface DocumentViewerShellProps {
   document: ViewerDocumentInfo;
   viewerUrl: string;
+  fallbackUrl?: string;
+  downloadUrl?: string;
   isImage: boolean;
 }
 
 export default function DocumentViewerShell({
   document,
   viewerUrl,
+  fallbackUrl,
+  downloadUrl,
   isImage,
 }: DocumentViewerShellProps) {
   const { t, isRTL } = useI18n();
@@ -118,6 +122,8 @@ export default function DocumentViewerShell({
 
       <DocumentViewerBody
         fileUrl={viewerUrl}
+        fallbackUrl={fallbackUrl}
+        downloadUrl={downloadUrl}
         title={document.title}
         isImage={isImage}
         isFullscreen={isFullscreen}

@@ -6,11 +6,15 @@ import PdfCanvasViewer from "./PdfCanvasViewer";
 
 export default function DocumentViewerBody({
   fileUrl,
+  fallbackUrl,
+  downloadUrl,
   title,
   isImage,
   isFullscreen = false,
 }: {
   fileUrl: string;
+  fallbackUrl?: string;
+  downloadUrl?: string;
   title: string;
   isImage: boolean;
   isFullscreen?: boolean;
@@ -57,7 +61,12 @@ export default function DocumentViewerBody({
               : "w-full sm:w-[92%] max-w-5xl h-[82vh] rounded-xl shadow-md border border-gray-300"
           }`}
         >
-          <PdfCanvasViewer url={fileUrl} dark={isFullscreen} />
+          <PdfCanvasViewer
+            url={fileUrl}
+            fallbackUrl={fallbackUrl}
+            downloadUrl={downloadUrl}
+            dark={isFullscreen}
+          />
         </div>
       )}
     </main>

@@ -344,7 +344,11 @@ export default function DocumentPreviewModal({
         {/* Modal Body / Viewer */}
         <div className="flex-1 bg-slate-100 overflow-hidden flex items-center justify-center relative">
           {isPdf ? (
-            <PdfCanvasViewer url={inlinePdfHref} downloadUrl={downloadHref} />
+            <PdfCanvasViewer
+              url={document.fileUrl}
+              fallbackUrl={inlinePdfHref}
+              downloadUrl={downloadHref}
+            />
           ) : (
             <div className="w-full h-full flex items-center justify-center overflow-auto p-2 sm:p-4">
               <img
