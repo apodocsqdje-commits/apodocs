@@ -11,7 +11,6 @@ import {
 import DocumentFilter from "./DocumentFilter";
 import DocumentCard, { DocumentCardItem } from "./DocumentCard";
 import DocumentPreviewModal, { PreviewDocumentData } from "./DocumentPreviewModal";
-import MyUploadsSection from "./MyUploadsSection";
 import Pagination from "./Pagination";
 import PublicRemarkButton from "./PublicRemarkButton";
 import { useI18n } from "@/lib/i18nContext";
@@ -80,9 +79,6 @@ export default function DocumentsExplorerView({
         <div className="flex-1 w-full min-w-0">
           {/* Scroll anchor for pagination */}
           <div id="documents-results-top" className="scroll-mt-24" />
-
-          {/* Uploader's Live Tracker */}
-          <MyUploadsSection />
 
           {/* Results Status Bar */}
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4 pb-2">

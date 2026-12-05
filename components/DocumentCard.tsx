@@ -15,6 +15,8 @@ import PublicRemarkButton from "./PublicRemarkButton";
 import { PreviewDocumentData } from "./DocumentPreviewModal";
 import { useI18n } from "@/lib/i18nContext";
 
+import { DOC_TYPE_META, type CanonicalDocType } from "@/lib/docTypes";
+
 export type DocumentCardItem = {
   id: string;
   title: string;
@@ -22,9 +24,12 @@ export type DocumentCardItem = {
   fileUrl: string;
   status: string;
   authorName?: string | null;
+  authorRole?: string | null;
   rejectionReason?: string | null;
   rejectedBy?: string | null;
   likes?: number;
+  views?: number;
+  downloads?: number;
   createdAt: string | Date;
   subject?: {
     name: string;
@@ -46,57 +51,23 @@ interface DocumentCardProps {
   onPreview?: (data: PreviewDocumentData) => void;
 }
 
-const docTypeConfigs: Record<
-  string,
-  {
-    labelKey: string;
-    defaultLabel: string;
-    badgeBg: string;
-    badgeText: string;
-    badgeBorder: string;
-    icon: typeof BookOpen;
-  }
-> = {
-  COURSE: {
-    labelKey: "type.course",
-    defaultLabel: "Cours",
-    badgeBg: "bg-blue-500/10",
-    badgeText: "text-blue-700",
-    badgeBorder: "border-blue-200",
-    icon: BookOpen,
-  },
-  EXAM: {
-    labelKey: "type.exam",
-    defaultLabel: "Examen",
-    badgeBg: "bg-amber-500/10",
-    badgeText: "text-amber-800",
-    badgeBorder: "border-amber-200",
-    icon: GraduationCap,
-  },
-  TD_TP: {
-    labelKey: "type.td_tp",
-    defaultLabel: "TD / TP",
-    badgeBg: "bg-purple-500/10",
-    badgeText: "text-purple-800",
-    badgeBorder: "border-purple-200",
-    icon: Layers,
-  },
-  SUMMARY: {
-    labelKey: "type.summary",
-    defaultLabel: "Résumé",
-    badgeBg: "bg-emerald-500/10",
-    badgeText: "text-emerald-800",
-    badgeBorder: "border-emerald-200",
-    icon: FileCheck2,
-  },
+const DOC_TYPE_ICONS: Record<CanonicalDocType, typeof BookOpen> = {
+  COURSE: BookOpen,
+  TD: Layers,
+  TP: Layers,
+  EXERCICES: FileCheck2,
+  EXAM: GraduationCap,
+  SUMMARY: FileCheck2,
 };
 
 export default function DocumentCard({ document, compact = false, onPreview }: DocumentCardProps) {
+  void compact;
   const { t } = useI18n();
 
-  const typeConfig = docTypeConfigs[document.type] || docTypeConfigs.COURSE;
-  const TypeIcon = typeConfig.icon;
-  const typeLabel = t(typeConfig.labelKey, typeConfig.defaultLabel);
+  const meta =
+    DOC_TYPE_META[document.type as CanonicalDocType] || DOC_TYPE_META.COURSE;
+  const TypeIcon = DOC_TYPE_ICONS[meta.id] || BookOpen;
+  const typeLabel = t(meta.labelKey, meta.labelFr);
   const faculty = document.subject?.department?.faculty;
   const department = document.subject?.department;
   const subject = document.subject;
@@ -110,7 +81,10 @@ export default function DocumentCard({ document, compact = false, onPreview }: D
     fileUrl: document.fileUrl,
     status: document.status,
     authorName: document.authorName,
+    authorRole: document.authorRole,
     likes: document.likes || 0,
+    views: document.views || 0,
+    downloads: document.downloads || 0,
     createdAt: document.createdAt,
     facultyAcronym: faculty?.acronym,
     departmentName: department?.name,
@@ -161,7 +135,7 @@ export default function DocumentCard({ document, compact = false, onPreview }: D
         {/* Type Badge Floating on Top (Responsive LTR/RTL) */}
         <div className="absolute top-2.5 ltr:left-2.5 rtl:right-2.5 z-10 flex items-center gap-1.5 pointer-events-none">
           <span
-            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold backdrop-blur-md bg-white/95 shadow-2xs border ${typeConfig.badgeBorder} ${typeConfig.badgeText}`}
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold backdrop-blur-md bg-white/95 shadow-2xs border ${meta.badgeBorder} ${meta.badgeText}`}
           >
             <TypeIcon className="w-3 h-3" />
             <span>{typeLabel}</span>

@@ -1,12 +1,14 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
+import { randomHex } from "@/lib/crypto";
+import { logSecurityEvent } from "@/lib/securityAudit";
 import {
-  buildFacultyScopeWhere,
-  getCurrentAdminPermissions,
+  requireAdminUser,
   revalidateDocumentCaches,
-} from "@/lib/adminPermissions";
-import { destroyCloudinaryAsset } from "@/lib/cloudinaryServer";
+} from "@/lib/sessionPermissions";
+import { destroyStorageAsset } from "@/lib/storageServer";
+import { isValidEntityId, sanitizeTextInput } from "@/lib/validation";
 
 export type BulkActionResult = {
   success: boolean;
@@ -15,223 +17,204 @@ export type BulkActionResult = {
   error?: string;
 };
 
-/**
- * Bulk approve multiple documents within the admin's permitted faculty scope.
- */
+const MAX_BULK_ITEMS = 100;
+
 export async function bulkApproveDocuments(
   documentIds: string[]
 ): Promise<BulkActionResult> {
   try {
-    const perms = await getCurrentAdminPermissions();
-
-    if (!perms || !perms.canApprove) {
-      return {
-        success: false,
-        error: "Accès refusé : Vous n'êtes pas autorisé à approuver en masse.",
-      };
+    const admin = await requireAdminUser();
+    if (!admin) {
+      return { success: false, error: "غير مصرح بهذه العملية." };
     }
 
-    if (!Array.isArray(documentIds) || documentIds.length === 0) {
-      return { success: false, error: "Aucun document sélectionné." };
+    const validIds = Array.isArray(documentIds)
+      ? Array.from(new Set(documentIds.filter(isValidEntityId))).slice(0, MAX_BULK_ITEMS)
+      : [];
+    if (validIds.length === 0) {
+      return { success: false, error: "لم يتم اختيار أي وثيقة صالحة." };
     }
 
-    const scopeWhere = buildFacultyScopeWhere(perms);
-    const statusFilter =
-      perms.role === "MODERATOR" ? [{ status: "PENDING" as const }] : [];
     const result = await prisma.document.updateMany({
-      where: {
-        AND: [{ id: { in: documentIds } }, scopeWhere, ...statusFilter],
-      },
+      where: { id: { in: validIds } },
       data: {
         status: "APPROVED",
         rejectionReason: null,
         rejectedBy: null,
+        moderatedById: admin.id,
+        moderatedAt: new Date(),
         remarkReason: null,
         remarkBy: null,
         remarkAt: null,
       },
     });
 
-    revalidateDocumentCaches();
+    await logSecurityEvent({
+      eventType: "BULK_APPROVED",
+      severity: "INFO",
+      actorId: admin.id,
+      actorLabel: admin.email,
+      details: `Bulk approved ${result.count} document(s)`,
+    });
 
+    revalidateDocumentCaches();
     return {
       success: true,
       count: result.count,
-      message: `${result.count} document(s) approuvé(s) avec succès.`,
+      message: `تم اعتماد ${result.count} وثيقة بنجاح.`,
     };
   } catch (error) {
-    console.error("Erreur bulkApproveDocuments:", error);
+    const errorId = randomHex(4);
+    console.error(`bulkApproveDocuments failed [${errorId}]:`, error);
     return {
       success: false,
-      error: "Une erreur est survenue lors de l'approbation groupée.",
+      error: `تعذر الاعتماد الجماعي (المرجع: ${errorId}).`,
     };
   }
 }
 
-/**
- * Bulk reject multiple documents with a mandatory rejection reason.
- */
 export async function bulkRejectDocuments(
   documentIds: string[],
   reason: string
 ): Promise<BulkActionResult> {
   try {
-    const perms = await getCurrentAdminPermissions();
-
-    if (!perms || !perms.canReject) {
-      return {
-        success: false,
-        error: "Accès refusé : Vous n'êtes pas autorisé à rejeter en masse.",
-      };
+    const admin = await requireAdminUser();
+    if (!admin) {
+      return { success: false, error: "غير مصرح بهذه العملية." };
     }
 
-    if (!Array.isArray(documentIds) || documentIds.length === 0) {
-      return { success: false, error: "Aucun document sélectionné." };
+    const validIds = Array.isArray(documentIds)
+      ? Array.from(new Set(documentIds.filter(isValidEntityId))).slice(0, MAX_BULK_ITEMS)
+      : [];
+    if (validIds.length === 0) {
+      return { success: false, error: "لم يتم اختيار أي وثيقة صالحة." };
     }
 
-    const trimmedReason = (reason || "").trim();
+    const trimmedReason = sanitizeTextInput(reason, 600, { allowNewlines: true });
     if (trimmedReason.length < 3) {
-      return {
-        success: false,
-        error: "Veuillez saisir un motif de rejet (minimum 3 caractères).",
-      };
+      return { success: false, error: "يرجى كتابة سبب الرفض (3 أحرف على الأقل)." };
     }
 
-    const scopeWhere = buildFacultyScopeWhere(perms);
-    const statusFilter =
-      perms.role === "MODERATOR" ? [{ status: "PENDING" as const }] : [];
     const result = await prisma.document.updateMany({
-      where: {
-        AND: [{ id: { in: documentIds } }, scopeWhere, ...statusFilter],
-      },
+      where: { id: { in: validIds } },
       data: {
         status: "REJECTED",
-        rejectionReason: trimmedReason.slice(0, 600),
-        rejectedBy: perms.username,
+        rejectionReason: trimmedReason,
+        rejectedBy: admin.name,
+        moderatedById: admin.id,
+        moderatedAt: new Date(),
         remarkReason: null,
         remarkBy: null,
         remarkAt: null,
       },
     });
 
-    revalidateDocumentCaches();
+    await logSecurityEvent({
+      eventType: "BULK_REJECTED",
+      severity: "INFO",
+      actorId: admin.id,
+      actorLabel: admin.email,
+      details: `Bulk rejected ${result.count} document(s)`,
+    });
 
+    revalidateDocumentCaches();
     return {
       success: true,
       count: result.count,
-      message: `${result.count} document(s) rejeté(s).`,
+      message: `تم رفض ${result.count} وثيقة.`,
     };
   } catch (error) {
-    console.error("Erreur bulkRejectDocuments:", error);
+    const errorId = randomHex(4);
+    console.error(`bulkRejectDocuments failed [${errorId}]:`, error);
     return {
       success: false,
-      error: "Une erreur est survenue lors du rejet groupé.",
+      error: `تعذر الرفض الجماعي (المرجع: ${errorId}).`,
     };
   }
 }
 
-/**
- * Bulk delete multiple documents from Cloudinary and DB within allowed faculties.
- */
 export async function bulkDeleteDocuments(
-  items: { id: string; fileUrl: string }[],
+  items: { id: string; fileUrl?: string }[],
   reason?: string
 ): Promise<BulkActionResult> {
   try {
-    const perms = await getCurrentAdminPermissions();
-
-    if (!perms || !perms.canDelete) {
-      return {
-        success: false,
-        error: "Accès refusé : Votre compte n'est pas autorisé à supprimer des documents.",
-      };
+    const admin = await requireAdminUser();
+    if (!admin) {
+      return { success: false, error: "غير مصرح بهذه العملية." };
     }
 
-    if (!Array.isArray(items) || items.length === 0) {
-      return {
-        success: false,
-        error: "Aucun document sélectionné pour la suppression.",
-      };
+    const validIds = Array.isArray(items)
+      ? Array.from(new Set(items.map((i) => i?.id).filter(isValidEntityId))).slice(
+          0,
+          MAX_BULK_ITEMS
+        )
+      : [];
+    if (validIds.length === 0) {
+      return { success: false, error: "لم يتم اختيار أي وثيقة صالحة للحذف." };
     }
 
-    const trimmedReason = (reason || "").trim();
-    if (perms.role === "MODERATOR" && trimmedReason.length < 3) {
-      return {
-        success: false,
-        error: "Veuillez indiquer la raison de la suppression (minimum 3 caractères).",
-      };
-    }
-
-    const requestedIds = items.map((i) => i.id);
-    const scopeWhere = buildFacultyScopeWhere(perms);
-    const statusFilter =
-      perms.role === "MODERATOR" ? [{ status: "PENDING" as const }] : [];
-
-    // Restrict deletion strictly to documents inside the caller's allowed faculties
-    const authorizedDocs = await prisma.document.findMany({
-      where: {
-        AND: [{ id: { in: requestedIds } }, scopeWhere, ...statusFilter],
-      },
+    const targetDocs = await prisma.document.findMany({
+      where: { id: { in: validIds } },
       select: {
         id: true,
         title: true,
-        fileUrl: true,
+        faculty: true,
         authorName: true,
-        subject: {
-          select: {
-            department: {
-              select: {
-                faculty: { select: { acronym: true } },
-              },
-            },
-          },
-        },
+        fileUrl: true,
+        fileKey: true,
       },
     });
 
-    if (authorizedDocs.length === 0) {
-      return {
-        success: false,
-        error: "Aucun document autorisé trouvé dans votre sélection.",
-      };
+    if (targetDocs.length === 0) {
+      return { success: false, error: "الوثائق المحددة غير موجودة." };
     }
 
-    await Promise.allSettled(
-      authorizedDocs.map((doc) => destroyCloudinaryAsset(doc.fileUrl))
-    );
+    const cleanReason =
+      sanitizeTextInput(reason, 600, { allowNewlines: true }) ||
+      "حذف جماعي من لوحة الإدارة.";
 
-    const authorizedIds = authorizedDocs.map((d) => d.id);
-    const dbResult = await prisma.document.deleteMany({
-      where: {
-        id: { in: authorizedIds },
-      },
+    await prisma.document.deleteMany({
+      where: { id: { in: targetDocs.map((d) => d.id) } },
     });
 
-    const finalReason = (trimmedReason || "Suppression groupée par l'administrateur").slice(0, 600);
-    await prisma.deletionLog.createMany({
-      data: authorizedDocs.map((doc) => ({
-        documentId: doc.id,
-        title: doc.title,
-        faculty: doc.subject?.department?.faculty?.acronym || null,
-        authorName: doc.authorName,
-        reason: finalReason,
-        deletedBy: perms.username,
-        deletedByRole: perms.role,
-      })),
+    await prisma.deletionLog
+      .createMany({
+        data: targetDocs.map((doc) => ({
+          documentId: doc.id,
+          title: doc.title,
+          faculty: doc.faculty || "Nador",
+          authorName: doc.authorName || null,
+          reason: cleanReason,
+          deletedBy: admin.email,
+          deletedByRole: admin.role,
+        })),
+      })
+      .catch(() => {});
+
+    await Promise.allSettled(
+      targetDocs.map((doc) => destroyStorageAsset(doc.fileUrl, doc.fileKey))
+    );
+
+    await logSecurityEvent({
+      eventType: "BULK_DELETED",
+      severity: "WARN",
+      actorId: admin.id,
+      actorLabel: admin.email,
+      details: `Bulk deleted ${targetDocs.length} document(s)`,
     });
 
     revalidateDocumentCaches();
-
     return {
       success: true,
-      count: dbResult.count,
-      message: `${dbResult.count} document(s) supprimé(s) définitivement.`,
+      count: targetDocs.length,
+      message: `تم حذف ${targetDocs.length} وثيقة بنجاح.`,
     };
   } catch (error) {
-    console.error("Erreur bulkDeleteDocuments:", error);
+    const errorId = randomHex(4);
+    console.error(`bulkDeleteDocuments failed [${errorId}]:`, error);
     return {
       success: false,
-      error: "Une erreur est survenue lors de la suppression groupée.",
+      error: `تعذر الحذف الجماعي (المرجع: ${errorId}).`,
     };
   }
 }

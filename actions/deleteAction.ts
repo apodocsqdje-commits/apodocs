@@ -1,12 +1,14 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
+import { randomHex } from "@/lib/crypto";
+import { logSecurityEvent } from "@/lib/securityAudit";
 import {
-  getCurrentAdminPermissions,
+  requireAdminUser,
   revalidateDocumentCaches,
-  verifyDocumentScope,
-} from "@/lib/adminPermissions";
-import { destroyCloudinaryAsset } from "@/lib/cloudinaryServer";
+} from "@/lib/sessionPermissions";
+import { destroyStorageAsset } from "@/lib/storageServer";
+import { isValidEntityId, sanitizeTextInput } from "@/lib/validation";
 
 export type DeleteActionResult = {
   success: boolean;
@@ -14,84 +16,92 @@ export type DeleteActionResult = {
   error?: string;
 };
 
-/**
- * Server Action: Deletes a document from Cloudinary and PostgreSQL, saving an audit log.
- * Requires SUPER_ADMIN or MODERATOR with canDelete + faculty access (moderators must supply a reason).
- */
 export async function deleteDocument(
   id: string,
-  cloudinaryUrl: string,
+  _unusedClientUrl?: string,
   reason?: string
 ): Promise<DeleteActionResult> {
+  void _unusedClientUrl;
   try {
-    const perms = await getCurrentAdminPermissions();
-
-    if (!perms) {
+    const admin = await requireAdminUser();
+    if (!admin) {
+      await logSecurityEvent({
+        eventType: "ACCESS_DENIED",
+        severity: "WARN",
+        targetId: id,
+        details: "Unauthorized deleteDocument attempt",
+      });
       return {
         success: false,
-        error: "Unauthorized: Vous devez être connecté pour supprimer un document.",
+        error: "غير مصرح: الحذف متاح للمدير فقط.",
       };
     }
 
-    if (!perms.canDelete) {
-      return {
-        success: false,
-        error:
-          "Accès refusé : Votre compte n'est pas autorisé à supprimer directement des documents. Utilisez l'option de signalement/remarque.",
-      };
+    if (!isValidEntityId(id)) {
+      return { success: false, error: "معرّف الوثيقة غير صالح." };
     }
 
-    if (!id) {
-      return { success: false, error: "L'identifiant du document est requis." };
-    }
-
-    const trimmedReason = (reason || "").trim();
-    if (perms.role === "MODERATOR" && trimmedReason.length < 3) {
-      return {
-        success: false,
-        error: "Veuillez préciser la raison de la suppression (au moins 3 caractères).",
-      };
-    }
-
-    const scopeCheck = await verifyDocumentScope(perms, id);
-    if (!scopeCheck.ok) {
-      return { success: false, error: scopeCheck.error };
-    }
-
-    const targetUrl = scopeCheck.document.fileUrl || cloudinaryUrl;
-    await destroyCloudinaryAsset(targetUrl);
-
-    await prisma.document.delete({
+    const doc = await prisma.document.findUnique({
       where: { id },
-      select: { id: true },
-    });
-
-    await prisma.deletionLog.create({
-      data: {
-        documentId: id,
-        title: scopeCheck.document.title,
-        faculty: scopeCheck.document.facultyAcronym,
-        authorName: scopeCheck.document.authorName,
-        reason: (trimmedReason || "Suppression par l'administrateur").slice(0, 600),
-        deletedBy: perms.username,
-        deletedByRole: perms.role,
+      select: {
+        id: true,
+        title: true,
+        faculty: true,
+        authorName: true,
+        fileUrl: true,
+        fileKey: true,
       },
     });
+    if (!doc) {
+      return { success: false, error: "الوثيقة غير موجودة." };
+    }
 
-    revalidateDocumentCaches(id);
+    const trimmedReason = sanitizeTextInput(reason, 600, { allowNewlines: true });
+
+    const deleted = await prisma.document.deleteMany({
+      where: { id },
+    });
+    if (deleted.count === 0) {
+      return { success: false, error: "الوثيقة حُذفت مسبقاً." };
+    }
+
+    await prisma.deletionLog
+      .create({
+        data: {
+          documentId: doc.id,
+          title: doc.title,
+          faculty: doc.faculty || "Nador",
+          authorName: doc.authorName || null,
+          reason: trimmedReason || "حذف إداري من لوحة التحكم.",
+          deletedBy: admin.email,
+          deletedByRole: admin.role,
+        },
+      })
+      .catch(() => {});
+
+    await destroyStorageAsset(doc.fileUrl, doc.fileKey);
+
+    await logSecurityEvent({
+      eventType: "DOCUMENT_DELETED",
+      severity: "INFO",
+      actorId: admin.id,
+      actorLabel: admin.email,
+      targetId: doc.id,
+      details: `Deleted document "${doc.title}"`,
+    });
+
+    revalidateDocumentCaches(doc.id);
 
     return {
       success: true,
-      message: "Document supprimé avec succès.",
+      message: `تم حذف الوثيقة "${doc.title}" بنجاح.`,
     };
   } catch (error) {
-    console.error("Erreur deleteDocument Server Action:", error);
+    const errorId = randomHex(4);
+    console.error(`deleteDocument failed [${errorId}]:`, error);
     return {
       success: false,
-      error:
-        error instanceof Error
-          ? error.message
-          : "Une erreur est survenue lors de la suppression du document.",
+      error: `تعذر حذف الوثيقة (المرجع: ${errorId}).`,
     };
   }
 }

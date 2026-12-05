@@ -70,10 +70,12 @@
     "last": "Last page"
   },
   "type": {
-    "course": "Course / Notes",
-    "exam": "Exam / Past Paper",
-    "td_tp": "TD / TP / Labs",
-    "summary": "Summary / Cheatsheet"
+    "course": "Course Notes",
+    "td": "TD",
+    "tp": "TP / Labs",
+    "exercices": "Exercises",
+    "exam": "Exams",
+    "summary": "Summaries"
   },
   "card": {
     "quick_preview": "Quick Preview",

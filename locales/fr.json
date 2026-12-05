@@ -70,10 +70,12 @@
     "last": "Dernière page"
   },
   "type": {
-    "course": "Cours / Notes",
-    "exam": "Examen / Past Paper",
-    "td_tp": "TD / TP / Travaux",
-    "summary": "Résumé / Fiche"
+    "course": "Cours",
+    "td": "TD",
+    "tp": "TP",
+    "exercices": "Exercices",
+    "exam": "Examens",
+    "summary": "Résumés"
   },
   "card": {
     "quick_preview": "Aperçu rapide",

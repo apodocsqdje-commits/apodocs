@@ -2,10 +2,10 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "ApoDocs - Bibliothèque Universitaire Nador",
+    name: "ApoDocs v1.0 — Academic Core Edition (Nador)",
     short_name: "ApoDocs",
     description:
-      "Plateforme académique gratuite de cours, examens et résumés pour les facultés de Nador (UMP).",
+      "المكتبة الجامعية الرقمية لسلك الإجازة بكليات الناظور (FEGN, FLLAN, FSAN, FSJPN).",
     start_url: "/",
     scope: "/",
     display: "standalone",

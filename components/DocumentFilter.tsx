@@ -2,7 +2,8 @@
 
 import { useState, ChangeEvent } from "react";
 import { useSearchParams } from "next/navigation";
-import { NADOR_FACULTIES, Faculty, Filiere, Semester } from "@/lib/nadorData";
+import { NADOR_FACULTIES, getFacultyFilieres, Faculty, Filiere, Semester } from "@/lib/nadorData";
+import { ALL_DOC_TYPES, DOC_TYPE_META } from "@/lib/docTypes";
 import { useFilterNavigation } from "@/hooks/useFilterNavigation";
 import { useI18n } from "@/lib/i18nContext";
 import {
@@ -26,10 +27,10 @@ export default function DocumentFilter() {
 
   const documentTypeOptions = [
     { value: "", label: t("filter.all_types", "Tous les types") },
-    { value: "COURSE", label: t("type.course", "Cours / Notes") },
-    { value: "EXAM", label: t("type.exam", "Examens / Past Papers") },
-    { value: "TD_TP", label: t("type.td_tp", "TD / TP / Travaux") },
-    { value: "SUMMARY", label: t("type.summary", "Résumés / Cheatsheets") },
+    ...ALL_DOC_TYPES.map((typeCode) => ({
+      value: typeCode,
+      label: t(DOC_TYPE_META[typeCode].labelKey, DOC_TYPE_META[typeCode].labelFr),
+    })),
   ];
 
   // Read current filter values from URL
@@ -76,7 +77,7 @@ export default function DocumentFilter() {
   const selectedFacultyObj: Faculty | undefined = NADOR_FACULTIES.find(
     (f) => f.id === selectedFaculty
   );
-  const availableFilieres: Filiere[] = selectedFacultyObj?.filieres || [];
+  const availableFilieres: Filiere[] = getFacultyFilieres(selectedFacultyObj, "LICENCE");
   const selectedFiliereObj: Filiere | undefined = availableFilieres.find(
     (fil) => fil.id === selectedFiliere
   );

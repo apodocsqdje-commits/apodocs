@@ -12,7 +12,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
  * the user was still tweaking filters. With this hook the pending changes are
  * merged and flushed once, so a single request contains the final filter state.
  */
-const FILTER_DEBOUNCE_MS = 300;
+const FILTER_DEBOUNCE_MS = 400;
 
 export type FilterUpdates = Record<string, string | null | undefined>;
 

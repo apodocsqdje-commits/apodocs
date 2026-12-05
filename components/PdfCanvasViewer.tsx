@@ -124,7 +124,7 @@ export default function PdfCanvasViewer({
     if (!pdfDoc || !host || numPages === 0) return;
 
     let cancelled = false;
-    host.innerHTML = "";
+    host.replaceChildren();
     const renderedPages = new Set<number>();
     const renderingPages = new Set<number>();
 
@@ -168,8 +168,7 @@ export default function PdfCanvasViewer({
         slot.style.minHeight = "";
         slot.style.width = "";
         slot.className = "flex flex-col items-center w-full";
-        slot.innerHTML = "";
-        slot.appendChild(canvas);
+        slot.replaceChildren(canvas);
 
         renderedPages.add(pageNum);
       } catch (err) {

@@ -3,8 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { NADOR_FACULTIES } from "@/lib/nadorData";
 
 /**
- * Standard field selection for DocumentCard to avoid fetching
- * unneeded columns (like realName, uploaderToken, fileHash) over the wire.
+ * Slim `select` for public document cards — excludes internal metadata.
  */
 export const documentCardSelect = {
   id: true,
@@ -14,7 +13,15 @@ export const documentCardSelect = {
   status: true,
   authorName: true,
   likes: true,
+  views: true,
+  downloads: true,
   createdAt: true,
+  author: {
+    select: {
+      name: true,
+      role: true,
+    },
+  },
   subject: {
     select: {
       name: true,
@@ -34,15 +41,11 @@ export const documentCardSelect = {
   },
 } as const;
 
-/**
- * Cached approved documents count for homepage and badges.
- * Revalidates every 60s or on demand via 'documents' tag.
- */
 export const getCachedApprovedCount = unstable_cache(
   async (): Promise<number> => {
     try {
       return await prisma.document.count({
-        where: { status: "APPROVED" },
+        where: { status: "APPROVED", degreeLevel: "LICENCE" },
       });
     } catch (error) {
       console.error("Error fetching cached approved count:", error);
@@ -56,22 +59,30 @@ export const getCachedApprovedCount = unstable_cache(
   }
 );
 
-/**
- * Cached featured documents for the homepage.
- * Revalidates every 60s or on demand via 'documents' tag.
- */
 export const getCachedFeaturedDocuments = unstable_cache(
   async (limit: number = 6) => {
     try {
-      return await prisma.document.findMany({
-        where: { status: "APPROVED" },
-        orderBy: [
-          { likes: "desc" },
-          { createdAt: "desc" },
-        ],
+      const rows = await prisma.document.findMany({
+        where: { status: "APPROVED", degreeLevel: "LICENCE" },
+        orderBy: [{ likes: "desc" }, { downloads: "desc" }, { createdAt: "desc" }],
         take: limit,
         select: documentCardSelect,
       });
+
+      return rows.map((row) => ({
+        id: row.id,
+        title: row.title,
+        type: row.type,
+        fileUrl: row.fileUrl,
+        status: row.status,
+        authorName: row.author?.name ?? row.authorName,
+        authorRole: row.author?.role,
+        likes: row.likes,
+        views: row.views,
+        downloads: row.downloads,
+        createdAt: row.createdAt,
+        subject: row.subject,
+      }));
     } catch (error) {
       console.error("Error fetching cached featured documents:", error);
       return [];
@@ -84,39 +95,29 @@ export const getCachedFeaturedDocuments = unstable_cache(
   }
 );
 
-/**
- * Cached counts of approved documents per faculty.
- * Prevents 4 separate queries on every visit to /faculties.
- * Revalidates every 120s or on demand via 'documents' tag.
- */
 export const getCachedFacultyCounts = unstable_cache(
   async (): Promise<Record<string, number>> => {
     try {
-      const counts: Record<string, number> = {};
+      const grouped = await prisma.document.groupBy({
+        by: ["faculty"],
+        where: {
+          status: "APPROVED",
+          degreeLevel: "LICENCE",
+          faculty: { not: null },
+        },
+        _count: { _all: true },
+      });
 
-      await Promise.all(
-        NADOR_FACULTIES.map(async (faculty) => {
-          try {
-            const count = await prisma.document.count({
-              where: {
-                status: "APPROVED",
-                subject: {
-                  department: {
-                    faculty: {
-                      acronym: faculty.id,
-                    },
-                  },
-                },
-              },
-            });
-            counts[faculty.id] = count;
-          } catch {
-            counts[faculty.id] = 0;
-          }
-        })
-      );
-
-      return counts;
+      const map: Record<string, number> = {};
+      for (const f of NADOR_FACULTIES) {
+        map[f.id] = 0;
+      }
+      for (const item of grouped) {
+        if (item.faculty) {
+          map[item.faculty] = item._count._all;
+        }
+      }
+      return map;
     } catch (error) {
       console.error("Error fetching cached faculty counts:", error);
       return {};

@@ -17,6 +17,8 @@ import {
   Library,
 } from "lucide-react";
 
+import { APP_EDITION_LABEL } from "@/lib/appConfig";
+
 interface HeroProps {
   totalCount: number;
 }
@@ -64,8 +66,8 @@ export default function Hero({ totalCount }: HeroProps) {
       <div className="max-w-4xl mx-auto text-center">
         {/* Academic Identity Pill */}
         <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-blue-50 border border-blue-200/80 text-blue-700 text-xs font-semibold mb-6 shadow-xs">
-          <GraduationCap className="w-4 h-4 text-blue-600" />
-          <span>{t("hero.pill", "Université Mohammed Premier • Nador")}</span>
+          <GraduationCap className="w-4 h-4 text-blue-600 shrink-0" />
+          <span>{APP_EDITION_LABEL}</span>
         </div>
 
         {/* Main Heading */}

@@ -13,28 +13,24 @@ import {
   Menu,
   X,
   Home,
+  LogIn,
+  UserPlus,
+  User,
 } from "lucide-react";
 import Logo from "./Logo";
 import LanguageSwitcher from "./LanguageSwitcher";
 import { useI18n } from "@/lib/i18nContext";
+import { useSessionUser } from "@/lib/sessionContext";
 
 export default function Navbar() {
   const pathname = usePathname();
   const { t, isRTL } = useI18n();
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const sessionUser = useSessionUser();
+  const [openForPath, setOpenForPath] = useState<string | null>(null);
+  const isMobileMenuOpen = openForPath === pathname;
 
-  // Close mobile menu whenever route changes
   useEffect(() => {
-    setIsMobileMenuOpen(false);
-  }, [pathname]);
-
-  // Lock body scroll when mobile menu is open
-  useEffect(() => {
-    if (isMobileMenuOpen) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "unset";
-    }
+    document.body.style.overflow = isMobileMenuOpen ? "hidden" : "unset";
     return () => {
       document.body.style.overflow = "unset";
     };
@@ -44,15 +40,16 @@ export default function Navbar() {
     { href: "/", label: t("nav.home", "Accueil"), icon: Home },
     { href: "/documents", label: t("nav.documents", "Explorer"), icon: FolderSearch },
     { href: "/faculties", label: t("nav.faculties", "Facultés"), icon: Library },
-    { href: "/upload", label: t("nav.upload", "Déposer"), icon: UploadCloud },
-    { href: "/my-uploads", label: t("nav.my_uploads", "Mes Dépôts"), icon: FileText },
+    { href: "/upload", label: t("nav.upload", "Publier / Déposer"), icon: UploadCloud },
+    ...(sessionUser
+      ? [{ href: "/my-submissions", label: t("nav.my_uploads", "Mon Espace"), icon: FileText }]
+      : []),
     { href: "/about", label: t("nav.about", "À propos"), icon: Info },
   ];
 
   return (
     <header className="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-gray-200">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-        {/* Left Section: Brand Logo */}
         <div className="flex items-center justify-start shrink-0">
           <Link
             href="/"
@@ -62,26 +59,23 @@ export default function Navbar() {
           </Link>
         </div>
 
-        {/* Center Section: Desktop Navigation Pills */}
         <nav className="hidden md:flex items-center justify-center gap-1 sm:gap-1.5">
           {navLinks
-            .filter((l) => l.href !== "/") // On desktop, Logo links to home
+            .filter((l) => l.href !== "/")
             .map(({ href, label, icon: Icon }) => {
               const isActive = pathname === href;
               return (
                 <Link
                   key={href}
                   href={href}
-                  className={`inline-flex items-center gap-1.5 sm:gap-2 px-3 py-1.5 rounded-full text-xs sm:text-sm font-medium transition-all duration-200 cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs sm:text-sm font-medium transition-all duration-200 ${
                     isActive
                       ? "bg-blue-50 text-blue-600 shadow-2xs font-semibold"
                       : "text-gray-600 hover:text-gray-900 hover:bg-gray-100"
                   }`}
                 >
                   <Icon
-                    className={`w-4 h-4 transition-colors ${
-                      isActive ? "text-blue-600" : "text-gray-500 group-hover:text-gray-900"
-                    }`}
+                    className={`w-4 h-4 ${isActive ? "text-blue-600" : "text-gray-500"}`}
                   />
                   <span>{label}</span>
                 </Link>
@@ -89,68 +83,80 @@ export default function Navbar() {
             })}
         </nav>
 
-        {/* Right Section: Language Switcher, Admin & Mobile Hamburger Toggle */}
-        <div className="flex items-center justify-end gap-2 sm:gap-2.5">
-          {/* Language Switcher */}
+        <div className="flex items-center justify-end gap-2">
           <LanguageSwitcher />
 
-          {/* Admin link on desktop */}
-          <Link
-            href="/admin"
-            className={`hidden sm:inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all duration-150 border cursor-pointer ${
-              pathname.startsWith("/admin")
-                ? "bg-blue-600 text-white border-blue-600 shadow-2xs"
-                : "text-gray-700 bg-gray-50 border-gray-200 hover:bg-gray-100 hover:text-gray-900"
-            }`}
-            title={t("nav.admin", "Administration")}
-          >
-            <ShieldCheck className="w-3.5 h-3.5 text-blue-500 group-hover:text-blue-600" />
-            <span>{t("nav.admin", "Admin")}</span>
-          </Link>
+          {sessionUser ? (
+            sessionUser.role === "ADMIN" ? (
+              <Link
+                href="/admin"
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 text-white shadow-2xs hover:bg-blue-700"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>{t("nav.admin", "Admin")}</span>
+              </Link>
+            ) : (
+              <Link
+                href="/my-submissions"
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-50 text-blue-800 border border-blue-200 hover:bg-blue-100 max-w-[160px]"
+              >
+                <User className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{sessionUser.name}</span>
+              </Link>
+            )
+          ) : (
+            <div className="hidden sm:flex items-center gap-1.5">
+              <Link
+                href="/login"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-gray-700 bg-gray-50 border border-gray-200 hover:bg-gray-100"
+              >
+                <LogIn className="w-3.5 h-3.5 text-blue-600" />
+                <span>دخول</span>
+              </Link>
+              <Link
+                href="/register"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>تسجيل طالب</span>
+              </Link>
+            </div>
+          )}
 
-          {/* Mobile Hamburger Toggle Button */}
           <button
             type="button"
-            onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-            className="md:hidden inline-flex items-center justify-center p-2 rounded-xl text-gray-700 hover:text-gray-900 hover:bg-gray-100 border border-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-colors cursor-pointer select-none"
+            onClick={() => setOpenForPath((prev) => (prev === pathname ? null : pathname))}
+            className="md:hidden inline-flex items-center justify-center p-2 rounded-xl text-gray-700 hover:bg-gray-100 border border-gray-200 cursor-pointer"
             aria-expanded={isMobileMenuOpen}
             aria-label={isMobileMenuOpen ? t("nav.close_menu", "Fermer") : t("nav.menu", "Menu")}
           >
-            {isMobileMenuOpen ? <X className="w-5 h-5 text-gray-800" /> : <Menu className="w-5 h-5 text-gray-800" />}
+            {isMobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
         </div>
       </div>
 
-      {/* Mobile Navigation Drawer / Overlay */}
       {isMobileMenuOpen && (
-        <div className="fixed inset-0 top-16 z-40 md:hidden animate-in fade-in duration-200">
-          {/* Backdrop blur */}
+        <div className="fixed inset-0 top-16 z-40 md:hidden">
           <div
-            className="fixed inset-0 top-16 bg-black/40 backdrop-blur-xs transition-opacity"
-            onClick={() => setIsMobileMenuOpen(false)}
+            className="fixed inset-0 top-16 bg-black/40 backdrop-blur-xs"
+            onClick={() => setOpenForPath(null)}
           />
-
-          {/* Sliding Menu Sheet */}
           <div
             className={`relative bg-white border-b border-gray-200 shadow-xl px-4 py-5 flex flex-col gap-1 max-h-[calc(100vh-4rem)] overflow-y-auto ${
               isRTL ? "text-right" : "text-left"
             }`}
           >
-            <div className="text-[10px] font-bold text-gray-400 uppercase tracking-wider px-3 pb-1">
-              {t("nav.menu", "Navigation")}
-            </div>
-
             {navLinks.map(({ href, label, icon: Icon }) => {
               const isActive = pathname === href;
               return (
                 <Link
                   key={href}
                   href={href}
-                  onClick={() => setIsMobileMenuOpen(false)}
-                  className={`flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-semibold transition-all cursor-pointer ${
+                  onClick={() => setOpenForPath(null)}
+                  className={`flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-semibold ${
                     isActive
                       ? "bg-blue-50 text-blue-600 border border-blue-100"
-                      : "text-gray-700 hover:bg-gray-50 hover:text-gray-900"
+                      : "text-gray-700 hover:bg-gray-50"
                   }`}
                 >
                   <Icon className={`w-5 h-5 ${isActive ? "text-blue-600" : "text-gray-400"}`} />
@@ -159,20 +165,38 @@ export default function Navbar() {
               );
             })}
 
-            {/* Admin Link in Mobile Drawer */}
-            <div className="pt-3 mt-2 border-t border-gray-100">
-              <Link
-                href="/admin"
-                onClick={() => setIsMobileMenuOpen(false)}
-                className={`flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-semibold transition-all cursor-pointer ${
-                  pathname.startsWith("/admin")
-                    ? "bg-blue-600 text-white"
-                    : "bg-gray-50 text-gray-800 hover:bg-gray-100 border border-gray-200"
-                }`}
-              >
-                <ShieldCheck className="w-5 h-5 text-blue-500" />
-                <span>{t("nav.admin", "Administration (Moderation)")}</span>
-              </Link>
+            <div className="pt-3 mt-2 border-t border-gray-100 flex flex-col gap-2">
+              {sessionUser ? (
+                <Link
+                  href={sessionUser.role === "ADMIN" ? "/admin" : "/my-submissions"}
+                  onClick={() => setOpenForPath(null)}
+                  className="flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-bold bg-blue-600 text-white"
+                >
+                  <ShieldCheck className="w-5 h-5" />
+                  <span>
+                    {sessionUser.role === "ADMIN" ? "لوحة الإدارة" : sessionUser.name}
+                  </span>
+                </Link>
+              ) : (
+                <>
+                  <Link
+                    href="/login"
+                    onClick={() => setOpenForPath(null)}
+                    className="flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-semibold bg-gray-50 text-gray-800 border border-gray-200"
+                  >
+                    <LogIn className="w-5 h-5 text-blue-600" />
+                    <span>تسجيل الدخول (أستاذ / طالب)</span>
+                  </Link>
+                  <Link
+                    href="/register"
+                    onClick={() => setOpenForPath(null)}
+                    className="flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-bold bg-emerald-600 text-white"
+                  >
+                    <UserPlus className="w-5 h-5" />
+                    <span>إنشاء حساب طالب جديد</span>
+                  </Link>
+                </>
+              )}
             </div>
           </div>
         </div>

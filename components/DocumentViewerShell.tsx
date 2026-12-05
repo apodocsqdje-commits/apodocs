@@ -25,6 +25,11 @@ export default function DocumentViewerShell({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const pushedHistoryRef = useRef(false);
 
+  useEffect(() => {
+    if (document.status && document.status !== "APPROVED") return;
+    fetch(`/api/documents/${document.id}/view`, { method: "POST" }).catch(() => {});
+  }, [document.id, document.status]);
+
   const enterFullscreen = useCallback(() => {
     if (isFullscreen) return;
     if (typeof window !== "undefined") {

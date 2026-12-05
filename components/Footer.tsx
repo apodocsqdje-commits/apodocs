@@ -7,9 +7,7 @@ import { Mail, Copy, Check, GraduationCap } from "lucide-react";
 import Logo from "./Logo";
 import { useI18n } from "@/lib/i18nContext";
 
-const CONTACT_EMAIL = "contact@apodocs.qd.je";
-const INSTAGRAM_HANDLE = "apodocs.nador";
-const INSTAGRAM_URL = `https://www.instagram.com/${INSTAGRAM_HANDLE}/`;
+import { APP_EDITION_LABEL, CONTACT_EMAIL, INSTAGRAM_HANDLE, INSTAGRAM_URL } from "@/lib/appConfig";
 
 function InstagramIcon({ className = "w-4 h-4" }: { className?: string }) {
   return (
@@ -136,7 +134,7 @@ export default function Footer() {
 
         <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] sm:text-xs text-gray-400">
           <span>
-            © {new Date().getFullYear()} ApoDocs Nador.{" "}
+            © {new Date().getFullYear()} {APP_EDITION_LABEL} •{" "}
             {t("footer.rights", "Projet étudiant ouvert et gratuit.")}
           </span>
           <div className="flex items-center gap-4">

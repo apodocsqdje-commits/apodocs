@@ -1,10 +1,20 @@
 "use client";
 
-import { useActionState, useEffect } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { loginAdmin, AuthActionResult } from "@/actions/authAction";
-import { ShieldCheck, Lock, User, ArrowRight, Loader2, AlertCircle } from "lucide-react";
+import {
+  ShieldCheck,
+  Lock,
+  User,
+  ArrowRight,
+  Loader2,
+  AlertCircle,
+  Eye,
+  EyeOff,
+} from "lucide-react";
 
 export default function AdminLoginForm() {
+  const [showPassword, setShowPassword] = useState(false);
   const [state, formAction, isPending] = useActionState<AuthActionResult | null, FormData>(
     loginAdmin,
     null
@@ -12,9 +22,9 @@ export default function AdminLoginForm() {
 
   useEffect(() => {
     if (state?.success) {
-      window.location.assign("/admin");
+      window.location.assign(state.mustChangePassword ? "/admin/security" : "/admin");
     }
-  }, [state?.success]);
+  }, [state?.success, state?.mustChangePassword]);
 
   return (
     <form action={formAction} className="space-y-5">
@@ -48,6 +58,7 @@ export default function AdminLoginForm() {
             name="username"
             type="text"
             required
+            maxLength={64}
             autoComplete="username"
             placeholder="Identifiant ou e-mail"
             className="w-full pl-10 pr-4 py-2.5 text-sm bg-gray-50 border border-gray-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors"
@@ -69,12 +80,21 @@ export default function AdminLoginForm() {
           <input
             id="password"
             name="password"
-            type="password"
+            type={showPassword ? "text" : "password"}
             required
+            maxLength={128}
             autoComplete="current-password"
             placeholder="••••••••••••"
-            className="w-full pl-10 pr-4 py-2.5 text-sm bg-gray-50 border border-gray-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors"
+            className="w-full pl-10 pr-10 py-2.5 text-sm bg-gray-50 border border-gray-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors"
           />
+          <button
+            type="button"
+            onClick={() => setShowPassword((v) => !v)}
+            className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-700 cursor-pointer"
+            aria-label={showPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"}
+          >
+            {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+          </button>
         </div>
       </div>
 

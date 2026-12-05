@@ -6,6 +6,33 @@ datasource db {
   provider = "postgresql"
 }
 
+enum UserRole {
+  ADMIN
+  PROFESSOR
+  STUDENT
+}
+
+enum DegreeLevel {
+  LICENCE
+  LICENCE_EXCELLENCE
+  MASTER
+}
+
+enum DocType {
+  COURSE
+  TD
+  TP
+  EXERCICES
+  EXAM
+  SUMMARY
+}
+
+enum DocStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 model Faculty {
   id          String       @id @default(uuid())
   name        String
@@ -16,13 +43,15 @@ model Faculty {
 }
 
 model Department {
-  id        String    @id @default(uuid())
-  name      String
-  facultyId String
-  faculty   Faculty   @relation(fields: [facultyId], references: [id])
-  subjects  Subject[]
+  id          String      @id @default(uuid())
+  name        String
+  degreeLevel DegreeLevel @default(LICENCE)
+  facultyId   String
+  faculty     Faculty     @relation(fields: [facultyId], references: [id])
+  subjects    Subject[]
 
   @@index([facultyId])
+  @@index([degreeLevel])
 }
 
 model Subject {
@@ -37,49 +66,121 @@ model Subject {
   @@index([semester])
 }
 
+model User {
+  id                       String        @id @default(cuid())
+  name                     String
+  email                    String        @unique
+  identifier               String?       @unique
+  phone                    String?
+  passwordHash             String
+  role                     UserRole
+  facultyAcronym           String?
+  departmentInfo           String?
+  isActive                 Boolean       @default(true)
+  mustChangePassword       Boolean       @default(false)
+  passwordChangedAt        DateTime?
+  professorRulesAcceptedAt DateTime?
+  studentTermsAcceptedAt   DateTime?
+  lastLoginAt              DateTime?
+  createdAt                DateTime      @default(now())
+  updatedAt                DateTime      @updatedAt
+  sessions                 UserSession[]
+  documents                Document[]
+
+  @@index([role, createdAt(sort: Desc)])
+  @@index([facultyAcronym, role])
+  @@index([email])
+}
+
+model UserSession {
+  id           String    @id @default(cuid())
+  tokenHash    String    @unique
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role         UserRole
+  userAgent    String?
+  ipHash       String?
+  createdAt    DateTime  @default(now())
+  lastActiveAt DateTime  @default(now())
+  expiresAt    DateTime
+  revokedAt    DateTime?
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+}
+
 model Document {
-  id            String    @id @default(uuid())
-  title         String
-  type          DocType
-  fileUrl       String
-  status        DocStatus @default(PENDING)
-  subjectId     String
-  createdAt     DateTime
-  likes         Int       @default(0)
-  fileHash      String?
-  realName        String
+  id              String           @id @default(uuid())
+  title           String
+  type            DocType
+  degreeLevel     DegreeLevel      @default(LICENCE)
+  faculty         String?
+  filiere         String?
+  semester        Int?
+  module          String?
+  fileUrl         String
+  fileKey         String?
+  fileSizeBytes   Int?
+  fileHash        String?
+  status          DocStatus        @default(PENDING)
+  subjectId       String
+  authorId        String?
   authorName      String?
-  uploaderToken   String?
+  createdAt       DateTime         @default(now())
+  likes           Int              @default(0)
+  views           Int              @default(0)
+  downloads       Int              @default(0)
   rejectionReason String?
   rejectedBy      String?
+  moderatedById   String?
+  moderatedAt     DateTime?
   remarkReason    String?
   remarkBy        String?
   remarkAt        DateTime?
   subject         Subject          @relation(fields: [subjectId], references: [id])
+  author          User?            @relation(fields: [authorId], references: [id], onDelete: SetNull)
   remarks         DocumentRemark[]
 
   @@index([status, createdAt(sort: Desc)])
-  @@index([status, type])
-  @@index([status, subjectId])
-  @@index([subjectId])
+  @@index([status, faculty, filiere, semester, type])
+  @@index([faculty])
+  @@index([filiere])
+  @@index([semester])
+  @@index([module])
   @@index([type])
+  @@index([status])
+  @@index([createdAt(sort: Desc)])
+  @@index([authorId, status])
   @@index([likes(sort: Desc)])
-  @@index([uploaderToken])
+  @@index([downloads(sort: Desc)])
+  @@index([subjectId])
 }
 
-model Admin {
-  id               String   @id @default(cuid())
-  username         String   @unique
-  password         String
-  role             String   @default("MODERATOR")
-  allFaculties     Boolean  @default(true)
-  allowedFaculties String[] @default([])
-  canApprove       Boolean  @default(true)
-  canReject        Boolean  @default(true)
-  canDelete        Boolean  @default(false)
-  canFlag          Boolean  @default(true)
-  canEnhance       Boolean  @default(false)
-  createdAt        DateTime @default(now())
+model RateLimitBucket {
+  key          String    @id
+  count        Int       @default(0)
+  windowStart  DateTime  @default(now())
+  blockedUntil DateTime?
+  updatedAt    DateTime  @updatedAt
+
+  @@index([blockedUntil])
+}
+
+model SecurityAuditLog {
+  id         String   @id @default(cuid())
+  eventType  String
+  severity   String   @default("INFO")
+  actorId    String?
+  actorLabel String?
+  targetId   String?
+  ipHash     String?
+  userAgent  String?
+  details    String?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt(sort: Desc)])
+  @@index([eventType, createdAt(sort: Desc)])
+  @@index([severity, createdAt(sort: Desc)])
 }
 
 model DeletionLog {
@@ -109,17 +210,4 @@ model DocumentRemark {
 
   @@index([resolved, createdAt(sort: Desc)])
   @@index([documentId])
-}
-
-enum DocType {
-  COURSE
-  EXAM
-  TD_TP
-  SUMMARY
-}
-
-enum DocStatus {
-  PENDING
-  APPROVED
-  REJECTED
 }

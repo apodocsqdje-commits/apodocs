@@ -1,11 +1,13 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
+import { randomHex } from "@/lib/crypto";
+import { logSecurityEvent } from "@/lib/securityAudit";
 import {
-  getCurrentAdminPermissions,
+  requireAdminUser,
   revalidateDocumentCaches,
-  verifyDocumentScope,
-} from "@/lib/adminPermissions";
+} from "@/lib/sessionPermissions";
+import { isValidEntityId } from "@/lib/validation";
 
 export type ApproveActionResult = {
   success: boolean;
@@ -13,69 +15,67 @@ export type ApproveActionResult = {
   error?: string;
 };
 
-/**
- * Server Action: Approves a pending/rejected document.
- * Requires SUPER_ADMIN or MODERATOR with canApprove + faculty access.
- */
 export async function approveDocument(
   documentId: string
 ): Promise<ApproveActionResult> {
   try {
-    const perms = await getCurrentAdminPermissions();
-
-    if (!perms) {
+    const admin = await requireAdminUser();
+    if (!admin) {
+      await logSecurityEvent({
+        eventType: "ACCESS_DENIED",
+        severity: "WARN",
+        targetId: documentId,
+        details: "Unauthorized approveDocument attempt",
+      });
       return {
         success: false,
-        error: "Unauthorized: Vous devez être connecté pour approuver un document.",
+        error: "غير مصرح: هذه العملية مخصصة للمدير فقط.",
       };
     }
 
-    if (!perms.canApprove) {
-      return {
-        success: false,
-        error: "Accès refusé : Votre compte n'a pas la permission d'approuver des documents.",
-      };
+    if (!isValidEntityId(documentId)) {
+      return { success: false, error: "معرّف الوثيقة غير صالح." };
     }
 
-    if (!documentId) {
-      return {
-        success: false,
-        error: "L'identifiant du document est requis.",
-      };
-    }
-
-    const scopeCheck = await verifyDocumentScope(perms, documentId);
-    if (!scopeCheck.ok) {
-      return { success: false, error: scopeCheck.error };
-    }
-
-    const updatedDoc = await prisma.document.update({
+    const updated = await prisma.document.updateMany({
       where: { id: documentId },
       data: {
         status: "APPROVED",
         rejectionReason: null,
         rejectedBy: null,
+        moderatedById: admin.id,
+        moderatedAt: new Date(),
         remarkReason: null,
         remarkBy: null,
         remarkAt: null,
       },
-      select: { id: true, title: true },
+    });
+
+    if (updated.count === 0) {
+      return { success: false, error: "الوثيقة غير موجودة." };
+    }
+
+    await logSecurityEvent({
+      eventType: "DOCUMENT_APPROVED",
+      severity: "INFO",
+      actorId: admin.id,
+      actorLabel: admin.email,
+      targetId: documentId,
+      details: "Admin approved student/submitted document",
     });
 
     revalidateDocumentCaches(documentId);
 
     return {
       success: true,
-      message: `Le document "${updatedDoc.title}" a été approuvé avec succès.`,
+      message: "تم اعتماد ونشر الوثيقة في الفهرس العام.",
     };
   } catch (error) {
-    console.error("Erreur approveDocument Server Action:", error);
+    const errorId = randomHex(4);
+    console.error(`approveDocument failed [${errorId}]:`, error);
     return {
       success: false,
-      error:
-        error instanceof Error
-          ? error.message
-          : "Une erreur est survenue lors de l'approbation du document.",
+      error: `تعذر اعتماد الوثيقة (المرجع: ${errorId}).`,
     };
   }
 }

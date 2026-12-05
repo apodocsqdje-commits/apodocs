@@ -1,14 +1,11 @@
-import type { DocumentCardItem } from "@/components/DocumentCard";
 import type { DocType } from "@prisma/client";
+import type { DocumentCardItem } from "@/components/DocumentCard";
 import { pool } from "@/lib/dbPool";
+import { isValidEntityId } from "@/lib/validation";
 
 /**
- * Read-only document queries run through `pg` directly (no Prisma Client).
- *
- * Prisma's query engine initialization is several seconds on a cold serverless
- * isolate, which was the main reason `/documents` and search took ~10s on the
- * deployed app. The SQL below is fully parameterized; the only dynamic part is
- * the fixed list of `AND`/`OR` conditions, never user input itself.
+ * High-speed parameterized `pg` read paths using indexed columns directly on `Document`
+ * with explicit `SELECT` columns and bounded pagination.
  */
 
 export const PAGE_SIZE = 12;
@@ -17,12 +14,21 @@ export type DocumentRow = {
   id: string;
   title: string;
   type: string;
+  degreeLevel: string;
+  faculty: string | null;
+  filiere: string | null;
+  semester: number | null;
+  module: string | null;
   fileUrl: string;
   status: string;
+  authorId: string | null;
   authorName: string | null;
-  rejectionReason?: string | null;
-  rejectedBy?: string | null;
+  authorRole: string | null;
+  rejectionReason: string | null;
+  rejectedBy: string | null;
   likes: number;
+  views: number;
+  downloads: number;
   createdAt: Date;
   subjectName: string;
   subjectSemester: number;
@@ -30,7 +36,16 @@ export type DocumentRow = {
   facultyName: string;
   facultyAcronym: string;
   totalCount?: number;
-} & Record<string, unknown>;
+};
+
+export interface DocumentAccessRecord {
+  id: string;
+  status: string;
+  authorId: string | null;
+  faculty: string | null;
+  fileUrl: string;
+  fileKey: string | null;
+}
 
 export interface DocumentsQueryArgs {
   search: string;
@@ -47,29 +62,39 @@ export interface DocumentsQueryResult {
   documents: DocumentCardItem[];
 }
 
-const DOCUMENT_COLUMNS = `
+const DOCUMENT_SELECT = `
   d.id,
   d.title,
   d.type::text AS "type",
+  d."degreeLevel"::text AS "degreeLevel",
+  d.faculty,
+  d.filiere,
+  d.semester,
+  d.module,
   d."fileUrl" AS "fileUrl",
   d.status::text AS "status",
-  d."authorName" AS "authorName",
+  d."authorId" AS "authorId",
+  COALESCE(u.name, d."authorName") AS "authorName",
+  u.role::text AS "authorRole",
   d."rejectionReason" AS "rejectionReason",
   d."rejectedBy" AS "rejectedBy",
   d.likes,
+  d.views,
+  d.downloads,
   d."createdAt" AS "createdAt",
-  s.name AS "subjectName",
-  s.semester AS "subjectSemester",
-  dep.name AS "departmentName",
+  COALESCE(d.module, s.name) AS "subjectName",
+  COALESCE(d.semester, s.semester) AS "subjectSemester",
+  COALESCE(d.filiere, dep.name) AS "departmentName",
   f.name AS "facultyName",
-  f.acronym AS "facultyAcronym"
+  COALESCE(d.faculty, f.acronym) AS "facultyAcronym"
 `;
 
-const DOCUMENT_JOINS = `
+const DOCUMENT_FROM = `
   FROM "Document" d
   INNER JOIN "Subject" s ON s.id = d."subjectId"
   INNER JOIN "Department" dep ON dep.id = s."departmentId"
   INNER JOIN "Faculty" f ON f.id = dep."facultyId"
+  LEFT JOIN "User" u ON u.id = d."authorId"
 `;
 
 function escapeLike(value: string): string {
@@ -84,9 +109,12 @@ export function mapDocumentRow(row: DocumentRow): DocumentCardItem {
     fileUrl: row.fileUrl,
     status: row.status,
     authorName: row.authorName,
+    authorRole: row.authorRole ?? undefined,
     rejectionReason: row.rejectionReason ?? null,
     rejectedBy: row.rejectedBy ?? null,
     likes: row.likes,
+    views: row.views,
+    downloads: row.downloads,
     createdAt: row.createdAt,
     subject: {
       name: row.subjectName,
@@ -102,7 +130,6 @@ export function mapDocumentRow(row: DocumentRow): DocumentCardItem {
   };
 }
 
-/** Collects parameterized conditions without ever interpolating user input. */
 function createParamBuilder() {
   const values: unknown[] = [];
   const param = (value: unknown) => {
@@ -112,105 +139,129 @@ function createParamBuilder() {
   return { values, param };
 }
 
-/**
- * One round-trip for both the page rows and the filtered total. An empty page
- * needs a second, lightweight COUNT query so pagination stays correct.
- */
 export async function queryDocumentsPage(
   args: DocumentsQueryArgs
 ): Promise<DocumentsQueryResult> {
   const { values, param } = createParamBuilder();
-  const conditions: string[] = [`d.status = 'APPROVED'`];
+  const conditions: string[] = [
+    `d.status = ${param("APPROVED")}::"DocStatus"`,
+    `d."degreeLevel" = ${param("LICENCE")}::"DegreeLevel"`,
+  ];
 
-  if (args.search) {
-    conditions.push(`d.title ILIKE ${param(`%${escapeLike(args.search)}%`)}`);
-  }
-  if (args.docType) {
-    conditions.push(`d.type = CAST(${param(args.docType)} AS "DocType")`);
-  }
-  if (args.moduleName) {
-    conditions.push(`s.name ILIKE ${param(`%${escapeLike(args.moduleName)}%`)}`);
-  }
-  if (args.semester !== null) {
-    conditions.push(`s.semester = ${param(args.semester)}`);
+  if (args.faculty) {
+    conditions.push(`COALESCE(d.faculty, f.acronym) = ${param(args.faculty.toUpperCase())}`);
   }
   if (args.filiereName) {
-    conditions.push(`dep.name ILIKE ${param(`%${escapeLike(args.filiereName)}%`)}`);
+    conditions.push(`COALESCE(d.filiere, dep.name) = ${param(args.filiereName)}`);
   }
-  if (args.faculty) {
-    conditions.push(`LOWER(f.acronym) = LOWER(${param(args.faculty)})`);
+  if (args.semester !== null) {
+    conditions.push(`COALESCE(d.semester, s.semester) = ${param(args.semester)}`);
+  }
+  if (args.moduleName) {
+    conditions.push(`COALESCE(d.module, s.name) = ${param(args.moduleName)}`);
+  }
+  if (args.docType) {
+    conditions.push(`d.type = ${param(args.docType)}::"DocType"`);
+  }
+  if (args.search) {
+    const pattern = `%${escapeLike(args.search)}%`;
+    const p = param(pattern);
+    conditions.push(
+      `(d.title ILIKE ${p} ESCAPE '\\' OR COALESCE(d.module, s.name) ILIKE ${p} ESCAPE '\\' OR COALESCE(d.filiere, dep.name) ILIKE ${p} ESCAPE '\\' OR COALESCE(u.name, d."authorName", '') ILIKE ${p} ESCAPE '\\')`
+    );
   }
 
-  const where = conditions.join(" AND ");
-  const whereValues = [...values];
-  const limit = param(PAGE_SIZE);
-  const offset = param(args.skip);
+  const whereClause = `WHERE ${conditions.join(" AND ")}`;
+  const safeSkip = Number.isFinite(args.skip) ? Math.max(0, Math.min(args.skip, 100_000)) : 0;
+  const limitParam = param(PAGE_SIZE);
+  const offsetParam = param(safeSkip);
 
-  const result = await pool.query<DocumentRow>(
-    `SELECT ${DOCUMENT_COLUMNS}, COUNT(*) OVER()::int AS "totalCount"
-     ${DOCUMENT_JOINS}
-     WHERE ${where}
-     ORDER BY d."createdAt" DESC, d.id DESC
-     LIMIT ${limit} OFFSET ${offset}`,
-    values
-  );
+  const sql = `
+    SELECT
+      ${DOCUMENT_SELECT},
+      COUNT(*) OVER()::int AS "totalCount"
+    ${DOCUMENT_FROM}
+    ${whereClause}
+    ORDER BY d."createdAt" DESC
+    LIMIT ${limitParam}
+    OFFSET ${offsetParam}
+  `;
 
-  if (result.rows.length > 0) {
+  try {
+    const result = await pool.query<DocumentRow>(sql, values);
+    const totalCount = result.rows.length > 0 ? Number(result.rows[0].totalCount ?? 0) : 0;
     return {
-      totalCount: result.rows[0].totalCount ?? 0,
+      totalCount,
       documents: result.rows.map(mapDocumentRow),
     };
+  } catch (error) {
+    console.error("[db] queryDocumentsPage failed:", error instanceof Error ? error.message : "unknown");
+    return { totalCount: 0, documents: [] };
   }
-
-  const countResult = await pool.query<{ count: number }>(
-    `SELECT COUNT(*)::int AS count ${DOCUMENT_JOINS} WHERE ${where}`,
-    whereValues
-  );
-
-  return { totalCount: countResult.rows[0]?.count ?? 0, documents: [] };
 }
 
-export async function getDocumentByIdRaw(
+export async function getDocumentAccessRecordRaw(
   id: string
-): Promise<DocumentCardItem | null> {
-  const result = await pool.query<DocumentRow>(
-    `SELECT ${DOCUMENT_COLUMNS} ${DOCUMENT_JOINS} WHERE d.id = $1 LIMIT 1`,
-    [id]
-  );
-  const row = result.rows[0];
-  return row ? mapDocumentRow(row) : null;
+): Promise<DocumentAccessRecord | null> {
+  if (!isValidEntityId(id)) return null;
+  try {
+    const sql = `
+      SELECT
+        d.id,
+        d.status::text AS "status",
+        d."authorId" AS "authorId",
+        COALESCE(d.faculty, f.acronym) AS "faculty",
+        d."fileUrl" AS "fileUrl",
+        d."fileKey" AS "fileKey"
+      FROM "Document" d
+      INNER JOIN "Subject" s ON s.id = d."subjectId"
+      INNER JOIN "Department" dep ON dep.id = s."departmentId"
+      INNER JOIN "Faculty" f ON f.id = dep."facultyId"
+      WHERE d.id = $1
+      LIMIT 1
+    `;
+    const result = await pool.query<DocumentAccessRecord>(sql, [id]);
+    return result.rows[0] ?? null;
+  } catch (error) {
+    console.error("[db] getDocumentAccessRecordRaw failed:", error instanceof Error ? error.message : "unknown");
+    return null;
+  }
 }
 
-export async function getMyUploadsRaw(
-  ids?: string[],
-  token?: string
-): Promise<DocumentCardItem[]> {
-  const { values, param } = createParamBuilder();
-  const conditions: string[] = [];
-
-  if (token?.trim()) {
-    conditions.push(`d."uploaderToken" = ${param(token.trim())}`);
+export async function getDocumentByIdRaw(id: string): Promise<DocumentCardItem | null> {
+  if (!isValidEntityId(id)) return null;
+  try {
+    const sql = `
+      SELECT
+        ${DOCUMENT_SELECT}
+      ${DOCUMENT_FROM}
+      WHERE d.id = $1
+      LIMIT 1
+    `;
+    const result = await pool.query<DocumentRow>(sql, [id]);
+    if (result.rows.length === 0) return null;
+    return mapDocumentRow(result.rows[0]);
+  } catch (error) {
+    console.error("[db] getDocumentByIdRaw failed:", error instanceof Error ? error.message : "unknown");
+    return null;
   }
-  if (ids && ids.length > 0) {
-    conditions.push(`d.id = ANY(${param(ids.slice(-50))}::text[])`);
-  }
-  if (conditions.length === 0) return [];
-
-  const result = await pool.query<DocumentRow>(
-    `SELECT ${DOCUMENT_COLUMNS}
-     ${DOCUMENT_JOINS}
-     WHERE ${conditions.join(" OR ")}
-     ORDER BY d."createdAt" DESC, d.id DESC
-     LIMIT ${param(50)}`,
-    values
-  );
-
-  return result.rows.map(mapDocumentRow);
 }
 
-export async function getMyUploadsByTokenRaw(
-  token: string
-): Promise<DocumentCardItem[]> {
-  if (!token.trim()) return [];
-  return getMyUploadsRaw(undefined, token);
+export async function getUserSubmissionsRaw(userId: string): Promise<DocumentCardItem[]> {
+  if (!isValidEntityId(userId)) return [];
+  try {
+    const sql = `
+      SELECT
+        ${DOCUMENT_SELECT}
+      ${DOCUMENT_FROM}
+      WHERE d."authorId" = $1
+      ORDER BY d."createdAt" DESC
+      LIMIT 100
+    `;
+    const result = await pool.query<DocumentRow>(sql, [userId]);
+    return result.rows.map(mapDocumentRow);
+  } catch (error) {
+    console.error("[db] getUserSubmissionsRaw failed:", error instanceof Error ? error.message : "unknown");
+    return [];
+  }
 }

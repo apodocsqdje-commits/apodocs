@@ -17,13 +17,19 @@ import LikeButton from "./LikeButton";
 import PublicRemarkButton from "./PublicRemarkButton";
 import { useI18n } from "@/lib/i18nContext";
 
+import { DOC_TYPE_META, type CanonicalDocType } from "@/lib/docTypes";
+
 export interface ViewerDocumentInfo {
   id: string;
   title: string;
   type: string;
   fileUrl: string;
+  status?: string;
   likes: number;
+  views?: number;
+  downloads?: number;
   authorName?: string | null;
+  authorRole?: string | null;
   createdAt: string | Date;
   facultyAcronym?: string;
   departmentName?: string;
@@ -37,49 +43,13 @@ interface DocumentViewerHeaderProps {
   onToggleFullscreen?: () => void;
 }
 
-const docTypeConfigs: Record<
-  string,
-  {
-    labelKey: string;
-    defaultLabel: string;
-    badgeBg: string;
-    badgeText: string;
-    badgeBorder: string;
-    icon: typeof BookOpen;
-  }
-> = {
-  COURSE: {
-    labelKey: "type.course",
-    defaultLabel: "Cours",
-    badgeBg: "bg-blue-50",
-    badgeText: "text-blue-700",
-    badgeBorder: "border-blue-200",
-    icon: BookOpen,
-  },
-  EXAM: {
-    labelKey: "type.exam",
-    defaultLabel: "Examen",
-    badgeBg: "bg-amber-50",
-    badgeText: "text-amber-800",
-    badgeBorder: "border-amber-200",
-    icon: GraduationCap,
-  },
-  TD_TP: {
-    labelKey: "type.td_tp",
-    defaultLabel: "TD / TP",
-    badgeBg: "bg-purple-50",
-    badgeText: "text-purple-800",
-    badgeBorder: "border-purple-200",
-    icon: Layers,
-  },
-  SUMMARY: {
-    labelKey: "type.summary",
-    defaultLabel: "Résumé",
-    badgeBg: "bg-emerald-50",
-    badgeText: "text-emerald-800",
-    badgeBorder: "border-emerald-200",
-    icon: FileCheck2,
-  },
+const VIEWER_TYPE_ICONS: Record<CanonicalDocType, typeof BookOpen> = {
+  COURSE: BookOpen,
+  TD: Layers,
+  TP: Layers,
+  EXERCICES: FileCheck2,
+  EXAM: GraduationCap,
+  SUMMARY: FileCheck2,
 };
 
 export default function DocumentViewerHeader({
@@ -90,9 +60,10 @@ export default function DocumentViewerHeader({
   const { t, isRTL } = useI18n();
   const router = useRouter();
 
-  const typeConfig = docTypeConfigs[document.type] || docTypeConfigs.COURSE;
-  const TypeIcon = typeConfig.icon;
-  const typeLabel = t(typeConfig.labelKey, typeConfig.defaultLabel);
+  const meta =
+    DOC_TYPE_META[document.type as CanonicalDocType] || DOC_TYPE_META.COURSE;
+  const TypeIcon = VIEWER_TYPE_ICONS[meta.id] || BookOpen;
+  const typeLabel = t(meta.labelKey, meta.labelFr);
 
   const handleBack = () => {
     if (typeof window !== "undefined") {
@@ -131,7 +102,7 @@ export default function DocumentViewerHeader({
             </h1>
 
             <span
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border shrink-0 ${typeConfig.badgeBg} ${typeConfig.badgeText} ${typeConfig.badgeBorder}`}
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border shrink-0 ${meta.badgeBg} ${meta.badgeText} ${meta.badgeBorder}`}
             >
               <TypeIcon className="w-3 h-3" />
               <span>{typeLabel}</span>

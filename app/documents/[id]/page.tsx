@@ -1,6 +1,12 @@
 import { notFound } from "next/navigation";
 import { unstable_cache } from "next/cache";
-import { getDocumentByIdRaw } from "@/lib/documentQueries";
+import {
+  getDocumentAccessRecordRaw,
+  getDocumentByIdRaw,
+} from "@/lib/documentQueries";
+import { logSecurityEvent } from "@/lib/securityAudit";
+import { getCurrentUser } from "@/lib/sessionPermissions";
+import { isValidEntityId } from "@/lib/validation";
 import DocumentViewerShell from "@/components/DocumentViewerShell";
 
 type PageParams = Promise<{
@@ -13,21 +19,50 @@ interface DocumentViewerPageProps {
 
 export const dynamic = "force-dynamic";
 
-const getCachedDocumentById = (id: string) =>
+const getCachedApprovedDocumentById = (id: string) =>
   unstable_cache(
     async () => getDocumentByIdRaw(id),
-    [`document-${id}`],
+    [`document-approved-${id}`],
     { revalidate: 60, tags: ["documents", `doc-${id}`] }
   )();
 
 export default async function DocumentViewerPage({ params }: DocumentViewerPageProps) {
   const { id } = await params;
 
-  if (!id) {
+  if (!isValidEntityId(id)) {
     notFound();
   }
 
-  const document = await getCachedDocumentById(id);
+  const accessRecord = await getDocumentAccessRecordRaw(id);
+  if (!accessRecord) {
+    notFound();
+  }
+
+  let document = null;
+
+  if (accessRecord.status === "APPROVED") {
+    document = await getCachedApprovedDocumentById(id);
+  } else {
+    const user = await getCurrentUser();
+    const isAuthorized =
+      Boolean(user) &&
+      (user!.role === "ADMIN" ||
+        (Boolean(accessRecord.authorId) && user!.id === accessRecord.authorId));
+
+    if (!isAuthorized) {
+      await logSecurityEvent({
+        eventType: "ACCESS_DENIED",
+        severity: "WARN",
+        actorId: user?.id || null,
+        actorLabel: user?.email || "anonymous",
+        targetId: accessRecord.id,
+        details: `Unauthorized viewer access on ${accessRecord.status} document`,
+      });
+      notFound();
+    }
+
+    document = await getDocumentByIdRaw(id);
+  }
 
   if (!document) {
     notFound();
@@ -41,10 +76,13 @@ export default async function DocumentViewerPage({ params }: DocumentViewerPageP
     /\.pdf($|\?)/i.test(document.fileUrl) || document.fileUrl.includes("/raw/upload/");
   const isImage =
     !isPdf &&
-    (/\.(png|jpe?g|webp|gif|svg)($|\?)/i.test(document.fileUrl) ||
+    (/\.(png|jpe?g|webp|gif)($|\?)/i.test(document.fileUrl) ||
       document.fileUrl.includes("/image/upload/"));
 
-  const viewerUrl = document.fileUrl;
+  const viewerUrl =
+    accessRecord.status === "APPROVED"
+      ? document.fileUrl
+      : `/api/documents/${document.id}/download?inline=1`;
   const fallbackUrl = isPdf ? `/api/documents/${document.id}/download?inline=1` : undefined;
   const downloadUrl = `/api/documents/${document.id}/download`;
 
@@ -55,8 +93,12 @@ export default async function DocumentViewerPage({ params }: DocumentViewerPageP
         title: document.title,
         type: document.type,
         fileUrl: document.fileUrl,
+        status: document.status,
         likes: document.likes || 0,
+        views: document.views || 0,
+        downloads: document.downloads || 0,
         authorName: document.authorName,
+        authorRole: document.authorRole,
         createdAt: document.createdAt,
         facultyAcronym: faculty?.acronym,
         departmentName: department?.name,

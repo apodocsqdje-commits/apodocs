@@ -30,7 +30,14 @@ interface PageProps {
 // dynamic. The (expensive) database query is cached separately below.
 export const dynamic = "force-dynamic";
 
-const VALID_DOC_TYPES: readonly DocType[] = ["COURSE", "EXAM", "TD_TP", "SUMMARY"];
+const VALID_DOC_TYPES: readonly DocType[] = [
+  "COURSE",
+  "TD",
+  "TP",
+  "EXERCICES",
+  "EXAM",
+  "SUMMARY",
+];
 
 function resolveFiliereName(filiere: string): string {
   if (!filiere) return "";
@@ -62,14 +69,32 @@ const getCachedDocumentsPage = unstable_cache(
 
 async function DocumentsContent({ searchParams }: { searchParams: SearchParamsPromise }) {
   const resolvedParams = await searchParams;
-  const search = typeof resolvedParams.search === "string" ? resolvedParams.search.trim() : "";
-  const faculty = typeof resolvedParams.faculty === "string" ? resolvedParams.faculty.trim() : "";
-  const filiere = typeof resolvedParams.filiere === "string" ? resolvedParams.filiere.trim() : "";
-  const semester = typeof resolvedParams.semester === "string" ? resolvedParams.semester.trim() : "";
-  const moduleName = typeof resolvedParams.module === "string" ? resolvedParams.module.trim() : "";
-  const rawType = typeof resolvedParams.type === "string" ? resolvedParams.type.trim() : "";
-  const pageRaw = typeof resolvedParams.page === "string" ? parseInt(resolvedParams.page, 10) : 1;
-  const currentPage = !isNaN(pageRaw) && pageRaw > 0 ? pageRaw : 1;
+  const search =
+    typeof resolvedParams.search === "string"
+      ? resolvedParams.search.trim().slice(0, 120)
+      : "";
+  const faculty =
+    typeof resolvedParams.faculty === "string"
+      ? resolvedParams.faculty.trim().slice(0, 32)
+      : "";
+  const filiere =
+    typeof resolvedParams.filiere === "string"
+      ? resolvedParams.filiere.trim().slice(0, 120)
+      : "";
+  const semester =
+    typeof resolvedParams.semester === "string"
+      ? resolvedParams.semester.trim().slice(0, 16)
+      : "";
+  const moduleName =
+    typeof resolvedParams.module === "string"
+      ? resolvedParams.module.trim().slice(0, 120)
+      : "";
+  const rawType =
+    typeof resolvedParams.type === "string" ? resolvedParams.type.trim().slice(0, 24) : "";
+  const pageRaw =
+    typeof resolvedParams.page === "string" ? parseInt(resolvedParams.page, 10) : 1;
+  const currentPage =
+    !isNaN(pageRaw) && pageRaw > 0 ? Math.min(pageRaw, 5000) : 1;
   const skip = (currentPage - 1) * PAGE_SIZE;
 
   const docType = VALID_DOC_TYPES.includes(rawType as DocType)

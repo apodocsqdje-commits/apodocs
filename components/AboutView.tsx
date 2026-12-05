@@ -4,19 +4,18 @@ import Link from "next/link";
 import {
   GraduationCap,
   ShieldCheck,
-  FileCheck2,
   Lock,
   Heart,
-  ArrowRight,
   UploadCloud,
   FolderSearch,
   CheckCircle2,
   Mail,
 } from "lucide-react";
+import { APP_EDITION_LABEL, DEGREE_TRACKS } from "@/lib/appConfig";
 import { useI18n } from "@/lib/i18nContext";
 
 export default function AboutView() {
-  const { t, isRTL } = useI18n();
+  const { t } = useI18n();
 
   return (
     <main className="flex-1 py-12 px-4 sm:px-6 lg:px-8 max-w-5xl mx-auto w-full">
@@ -24,7 +23,7 @@ export default function AboutView() {
       <div className="text-center max-w-3xl mx-auto mb-14">
         <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-50 border border-blue-200/80 text-blue-700 text-xs font-semibold mb-4 shadow-2xs">
           <GraduationCap className="w-4 h-4 text-blue-600" />
-          <span>{t("about.badge", "Université Mohammed Premier • Campus de Nador")}</span>
+          <span>{APP_EDITION_LABEL}</span>
         </div>
 
         <h1 className="text-3xl sm:text-4xl md:text-5xl font-extrabold text-gray-900 tracking-tight leading-tight">
@@ -148,6 +147,50 @@ export default function AboutView() {
               )}
             </p>
           </div>
+        </div>
+      </div>
+
+      {/* Academic Scope & Roadmap */}
+      <div className="mb-14 bg-white rounded-3xl p-6 sm:p-8 border border-gray-200 shadow-2xs" dir="rtl">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-5 pb-4 border-b border-gray-100">
+          <div>
+            <h2 className="text-lg sm:text-xl font-extrabold text-gray-900">
+              النطاق الأكاديمي وخارطة التوسع ({APP_EDITION_LABEL})
+            </h2>
+            <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
+              إصدار الانطلاق مخصص لسلك الإجازة عبر الكليات الأربع (FEGN, FLLAN, FSAN, FSJPN) مع بنية جاهزة للتوسع.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {DEGREE_TRACKS.map((track) => (
+            <div
+              key={track.id}
+              className={`rounded-2xl p-4 border ${
+                track.active
+                  ? "bg-blue-50/70 border-blue-200"
+                  : "bg-gray-50/80 border-gray-200 opacity-90"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <span className="text-xs font-extrabold text-gray-900">{track.labelAr}</span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    track.active
+                      ? "bg-emerald-100 text-emerald-800"
+                      : "bg-gray-200 text-gray-700"
+                  }`}
+                >
+                  {track.active ? "مفعّل حالياً" : "قريباً"}
+                </span>
+              </div>
+              <p className="text-xs text-gray-600 leading-relaxed">{track.noteAr}</p>
+              <p className="text-[11px] text-gray-400 mt-1.5" dir="ltr">
+                {track.labelFr}
+              </p>
+            </div>
+          ))}
         </div>
       </div>
 

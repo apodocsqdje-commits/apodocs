@@ -97,10 +97,17 @@ function createPool(): PgPool {
 
   const isRemote =
     !rawUrl.includes("localhost") && !rawUrl.includes("127.0.0.1");
+  const rejectUnauthorized = process.env.PG_SSL_REJECT_UNAUTHORIZED !== "false";
+  const sslCa = process.env.PG_SSL_CA?.replace(/\\n/g, "\n");
 
   const p = new PgPool({
     connectionString: rawUrl,
-    ssl: isRemote ? { rejectUnauthorized: false } : undefined,
+    ssl: isRemote
+      ? {
+          rejectUnauthorized,
+          ...(sslCa ? { ca: sslCa } : {}),
+        }
+      : undefined,
     max: maxPoolSize,
     idleTimeoutMillis,
     connectionTimeoutMillis,

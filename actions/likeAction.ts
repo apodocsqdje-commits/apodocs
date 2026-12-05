@@ -1,7 +1,10 @@
 "use server";
 
-import { prisma } from "@/lib/prisma";
 import { revalidateTag } from "next/cache";
+import { pool } from "@/lib/dbPool";
+import { consumeRateLimit } from "@/lib/rateLimit";
+import { getClientRequestMeta } from "@/lib/securityAudit";
+import { isValidEntityId } from "@/lib/validation";
 
 export type LikeActionResult = {
   success: boolean;
@@ -10,49 +13,58 @@ export type LikeActionResult = {
 };
 
 /**
- * Server Action: Optimized atomic increment/decrement of document likes.
+ * Server Action: Rate-limited, race-safe atomic increment/decrement of APPROVED document likes
+ * (ASVS 4.2.1, 11.1.3, 11.1.6).
  */
 export async function toggleLikeDocument(
   documentId: string,
   decrement: boolean = false
 ): Promise<LikeActionResult> {
   try {
-    if (!documentId) {
-      return { success: false, likes: 0, error: "Identifiant de document manquant." };
+    if (!isValidEntityId(documentId)) {
+      return { success: false, likes: 0, error: "Identifiant de document invalide." };
     }
 
-    // If decrementing, guard against negative counts
-    if (decrement) {
-      const doc = await prisma.document.findUnique({
-        where: { id: documentId },
-        select: { likes: true },
-      });
-      if (!doc || doc.likes <= 0) {
-        return { success: true, likes: 0 };
-      }
-    }
-
-    // Atomic increment/decrement in a single database roundtrip
-    const updated = await prisma.document.update({
-      where: { id: documentId },
-      data: {
-        likes: decrement ? { decrement: 1 } : { increment: 1 },
-      },
-      select: { likes: true },
+    const meta = await getClientRequestMeta();
+    const rl = await consumeRateLimit({
+      scope: "like-doc",
+      identifier: `${meta.ipHash}:${documentId}`,
+      maxRequests: 12,
+      windowSeconds: 300,
+      auditOnBlock: false,
     });
+    if (!rl.allowed) {
+      return {
+        success: false,
+        likes: 0,
+        error: "Action temporairement limitée. Veuillez patienter.",
+      };
+    }
+
+    const res = await pool.query<{ likes: number }>(
+      `UPDATE "Document"
+       SET "likes" = CASE WHEN $2 THEN GREATEST(0, "likes" - 1) ELSE "likes" + 1 END
+       WHERE "id" = $1 AND "status" = 'APPROVED'
+       RETURNING "likes"`,
+      [documentId, Boolean(decrement)]
+    );
+
+    if (res.rows.length === 0) {
+      return { success: false, likes: 0, error: "Document introuvable." };
+    }
 
     try {
       revalidateTag("documents", "default");
     } catch {
-      // Ignore cache tag error if outside request context
+      // Ignore outside request context
     }
 
     return {
       success: true,
-      likes: Math.max(0, updated.likes),
+      likes: Math.max(0, res.rows[0].likes),
     };
   } catch (error) {
-    console.error("Erreur toggleLikeDocument:", error);
+    console.error("Erreur toggleLikeDocument:", error instanceof Error ? error.message : "unknown");
     return {
       success: false,
       likes: 0,

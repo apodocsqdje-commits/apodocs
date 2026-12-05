@@ -1,37 +1,67 @@
 import "dotenv/config";
 import { prisma } from "../lib/prisma";
-import bcrypt from "bcryptjs";
+import { hashPassword } from "../lib/crypto";
+import { validatePasswordPolicy } from "../lib/passwordPolicy";
+import { isValidEmail } from "../lib/validation";
 
 async function main() {
-  const username = process.env.INITIAL_ADMIN_USERNAME || process.argv[2] || "apodocs.qd.je@gmail.com";
-  const password = process.env.INITIAL_ADMIN_PASSWORD || process.argv[3] || "apodocs.qd.je@20202020";
+  const email = (process.env.INITIAL_ADMIN_USERNAME || process.argv[2] || "").trim().toLowerCase();
+  const password = process.env.INITIAL_ADMIN_PASSWORD || process.argv[3] || "";
 
-  console.log(`🔐 Creating or updating initial SUPER_ADMIN: "${username}"...`);
+  if (!email || !password) {
+    console.error(
+      "Usage: set INITIAL_ADMIN_USERNAME (valid email) and INITIAL_ADMIN_PASSWORD in .env (or pass as CLI args)."
+    );
+    process.exit(1);
+  }
 
-  const hashedPassword = await bcrypt.hash(password, 10);
+  if (!isValidEmail(email)) {
+    console.error("Invalid admin email address.");
+    process.exit(1);
+  }
 
-  const admin = await prisma.admin.upsert({
-    where: { username },
+  const policy = validatePasswordPolicy(password, email);
+  if (!policy.valid) {
+    console.error("Password does not meet security policy:", policy.errors.join(" "));
+    process.exit(1);
+  }
+
+  console.log(`Configuring ADMIN account: "${email}"...`);
+
+  const hashedPassword = hashPassword(policy.normalized);
+
+  const admin = await prisma.user.upsert({
+    where: { email },
     update: {
-      password: hashedPassword,
-      role: "SUPER_ADMIN",
+      passwordHash: hashedPassword,
+      role: "ADMIN",
+      isActive: true,
+      mustChangePassword: false,
+      passwordChangedAt: new Date(),
     },
     create: {
-      username,
-      password: hashedPassword,
-      role: "SUPER_ADMIN",
+      name: "ApoDocs Platform Admin",
+      email,
+      identifier: email,
+      passwordHash: hashedPassword,
+      role: "ADMIN",
+      isActive: true,
+      mustChangePassword: false,
+      passwordChangedAt: new Date(),
+    },
+    select: {
+      id: true,
+      email: true,
+      role: true,
     },
   });
 
-  console.log(`✅ SUPER_ADMIN successfully configured!`);
-  console.log(`👤 Username: ${admin.username}`);
-  console.log(`🔑 Password: ${password}`);
-  console.log(`🛡️ Role: ${admin.role}`);
+  console.log(`ADMIN configured: ${admin.email} (${admin.role})`);
 }
 
 main()
   .catch((e) => {
-    console.error("❌ Failed to create initial SUPER_ADMIN:", e);
+    console.error("Failed to create initial ADMIN:", e instanceof Error ? e.message : "unknown");
     process.exit(1);
   })
   .finally(async () => {

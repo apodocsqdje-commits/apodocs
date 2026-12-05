@@ -40,10 +40,10 @@ async function main() {
       const dbDept = existingDept
         ? await prisma.department.update({
             where: { id: existingDept.id },
-            data: { name: filiere.name },
+            data: { name: filiere.name, degreeLevel: "LICENCE" },
           })
         : await prisma.department.create({
-            data: { name: filiere.name, facultyId: dbFaculty.id },
+            data: { name: filiere.name, degreeLevel: "LICENCE", facultyId: dbFaculty.id },
           });
 
       console.log(`  📁 Department: ${dbDept.name}`);

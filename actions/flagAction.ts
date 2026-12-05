@@ -1,11 +1,14 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
+import { randomHex } from "@/lib/crypto";
+import { consumeRateLimit } from "@/lib/rateLimit";
+import { getClientRequestMeta, logSecurityEvent } from "@/lib/securityAudit";
 import {
-  getCurrentAdminPermissions,
+  requireAdminUser,
   revalidateDocumentCaches,
-  verifyDocumentScope,
-} from "@/lib/adminPermissions";
+} from "@/lib/sessionPermissions";
+import { isValidEntityId, sanitizeTextInput } from "@/lib/validation";
 
 export type FlagActionResult = {
   success: boolean;
@@ -13,130 +16,135 @@ export type FlagActionResult = {
   error?: string;
 };
 
-/**
- * Public Server Action: Allows any user/student searching or viewing documents
- * to submit a remark with a reason (e.g., wrong faculty/subject, missing file, bad content).
- */
 export async function submitPublicRemark(input: {
   documentId?: string | null;
   reason: string;
   searchContext?: string | null;
 }): Promise<FlagActionResult> {
   try {
-    const trimmedReason = (input.reason || "").trim();
-    if (trimmedReason.length < 3) {
+    const meta = await getClientRequestMeta();
+    const rl = await consumeRateLimit({
+      scope: "public-remark",
+      identifier: meta.ipHash,
+      maxRequests: 10,
+      windowSeconds: 900,
+    });
+    if (!rl.allowed) {
       return {
         success: false,
-        error: "Veuillez écrire votre remarque ou le motif (minimum 3 caractères).",
+        error: "محاولات إرسال كثيرة. يرجى الانتظار بضع دقائق.",
       };
     }
 
-    const boundedReason = trimmedReason.slice(0, 600);
-    const boundedContext = input.searchContext
-      ? input.searchContext.trim().slice(0, 240)
+    const boundedReason = sanitizeTextInput(input?.reason, 600, { allowNewlines: true });
+    if (boundedReason.length < 3) {
+      return {
+        success: false,
+        error: "يرجى كتابة الملاحظة أو سبب التبليغ (3 أحرف على الأقل).",
+      };
+    }
+
+    const boundedContext = input?.searchContext
+      ? sanitizeTextInput(input.searchContext, 240)
       : null;
-    const documentId = input.documentId?.trim() || null;
+    const documentId = input?.documentId ? input.documentId.trim() : null;
 
     if (documentId) {
-      const exists = await prisma.document.findUnique({
-        where: { id: documentId },
-        select: { id: true },
-      });
-      if (!exists) {
-        return {
-          success: false,
-          error: "Document introuvable.",
-        };
+      if (!isValidEntityId(documentId)) {
+        return { success: false, error: "الوثيقة غير موجودة." };
       }
-    }
 
-    await prisma.documentRemark.create({
-      data: {
-        documentId,
-        reason: boundedReason,
-        searchContext: boundedContext,
-        source: "PUBLIC",
-        authorLabel: "Étudiant / Visiteur",
-      },
-    });
-
-    if (documentId) {
-      await prisma.document.update({
-        where: { id: documentId },
-        data: {
-          remarkReason: boundedReason,
-          remarkBy: "Visiteur (Signalement)",
-          remarkAt: new Date(),
-        },
-        select: { id: true },
+      const doc = await prisma.document.findFirst({
+        where: { id: documentId, status: "APPROVED" },
+        select: { id: true, remarkReason: true },
       });
-    }
+      if (!doc) {
+        return { success: false, error: "الوثيقة غير موجودة." };
+      }
 
-    revalidateDocumentCaches(documentId || undefined);
+      await prisma.documentRemark.create({
+        data: {
+          documentId,
+          reason: boundedReason,
+          searchContext: boundedContext,
+          source: "PUBLIC",
+          authorLabel: "طالب / زائر",
+        },
+      });
+
+      if (!doc.remarkReason) {
+        await prisma.document.update({
+          where: { id: documentId },
+          data: {
+            remarkReason: boundedReason,
+            remarkBy: "تبليغ زائر",
+            remarkAt: new Date(),
+          },
+          select: { id: true },
+        });
+      }
+      revalidateDocumentCaches(documentId);
+    } else {
+      await prisma.documentRemark.create({
+        data: {
+          reason: boundedReason,
+          searchContext: boundedContext,
+          source: "PUBLIC",
+          authorLabel: "طالب / زائر",
+        },
+      });
+      revalidateDocumentCaches();
+    }
 
     return {
       success: true,
-      message: "Merci ! Votre remarque a été transmise à l'administrateur.",
+      message: "تم إرسال ملاحظتك إلى الإدارة. شكراً لمساهمتك في تحسين المحتوى.",
     };
   } catch (error) {
-    console.error("Erreur submitPublicRemark:", error);
+    const errorId = randomHex(4);
+    console.error(`submitPublicRemark failed [${errorId}]:`, error);
     return {
       success: false,
-      error: "Impossible d'envoyer votre remarque pour le moment.",
+      error: `تعذر إرسال الملاحظة (المرجع: ${errorId}).`,
     };
   }
 }
 
-/**
- * Allows a Moderator (with canFlag) or Super Admin to attach a deletion remark/flag
- * for review by the Super Admin without immediately deleting the document.
- */
 export async function flagDocumentForDeletion(
   documentId: string,
   reason: string
 ): Promise<FlagActionResult> {
   try {
-    const perms = await getCurrentAdminPermissions();
+    const admin = await requireAdminUser();
+    if (!admin) {
+      return { success: false, error: "غير مصرح بهذه العملية." };
+    }
+    if (!isValidEntityId(documentId)) {
+      return { success: false, error: "معرّف الوثيقة غير صالح." };
+    }
 
-    if (!perms) {
+    const boundedReason = sanitizeTextInput(reason, 600, { allowNewlines: true });
+    if (boundedReason.length < 3) {
       return {
         success: false,
-        error: "Unauthorized: Vous devez être connecté pour signaler un document.",
+        error: "يرجى إدخال نص الملاحظة (3 أحرف على الأقل).",
       };
     }
 
-    if (perms.role !== "SUPER_ADMIN" && !perms.canFlag) {
-      return {
-        success: false,
-        error: "Accès refusé : Votre compte n'a pas l'autorisation d'envoyer des signalements.",
-      };
+    const doc = await prisma.document.findUnique({
+      where: { id: documentId },
+      select: { id: true, title: true },
+    });
+    if (!doc) {
+      return { success: false, error: "الوثيقة غير موجودة." };
     }
-
-    if (!documentId) {
-      return { success: false, error: "L'identifiant du document est requis." };
-    }
-
-    const trimmedReason = (reason || "").trim();
-    if (trimmedReason.length < 3) {
-      return {
-        success: false,
-        error: "Veuillez écrire la remarque ou le motif de suppression suggéré (min. 3 caractères).",
-      };
-    }
-
-    const scopeCheck = await verifyDocumentScope(perms, documentId);
-    if (!scopeCheck.ok) {
-      return { success: false, error: scopeCheck.error };
-    }
-
-    const boundedReason = trimmedReason.slice(0, 600);
 
     await prisma.documentRemark.create({
       data: {
         documentId,
         reason: boundedReason,
-        source: perms.role === "SUPER_ADMIN" ? "SUPER_ADMIN" : "MODERATOR",
-        authorLabel: perms.username,
+        source: "ADMIN",
+        authorLabel: admin.email,
       },
     });
 
@@ -144,41 +152,37 @@ export async function flagDocumentForDeletion(
       where: { id: documentId },
       data: {
         remarkReason: boundedReason,
-        remarkBy: perms.username,
+        remarkBy: admin.name,
         remarkAt: new Date(),
       },
       select: { id: true },
     });
 
     revalidateDocumentCaches(documentId);
-
     return {
       success: true,
-      message: `Remarque transmise au Super Admin pour "${scopeCheck.document.title}".`,
+      message: `تمت إضافة الملاحظة للوثيقة "${doc.title}".`,
     };
   } catch (error) {
-    console.error("Erreur flagDocumentForDeletion:", error);
+    const errorId = randomHex(4);
+    console.error(`flagDocumentForDeletion failed [${errorId}]:`, error);
     return {
       success: false,
-      error: "Erreur lors de l'envoi du signalement au Super Admin.",
+      error: `تعذر تسجيل الملاحظة (المرجع: ${errorId}).`,
     };
   }
 }
 
-/**
- * Allows SUPER_ADMIN to clear a document's remark without deleting the document.
- */
 export async function dismissDocumentFlag(
   documentId: string
 ): Promise<FlagActionResult> {
   try {
-    const perms = await getCurrentAdminPermissions();
-
-    if (!perms || perms.role !== "SUPER_ADMIN") {
-      return {
-        success: false,
-        error: "Unauthorized: Seul le Super Admin peut lever un signalement.",
-      };
+    const admin = await requireAdminUser();
+    if (!admin) {
+      return { success: false, error: "غير مصرح بهذه العملية." };
+    }
+    if (!isValidEntityId(documentId)) {
+      return { success: false, error: "معرّف الوثيقة غير صالح." };
     }
 
     await prisma.documentRemark.updateMany({
@@ -197,33 +201,27 @@ export async function dismissDocumentFlag(
     });
 
     revalidateDocumentCaches(documentId);
-
-    return {
-      success: true,
-      message: "Signalement archivé (document conservé).",
-    };
+    return { success: true, message: "تمت أرشفة التنبيه." };
   } catch (error) {
-    console.error("Erreur dismissDocumentFlag:", error);
+    const errorId = randomHex(4);
+    console.error(`dismissDocumentFlag failed [${errorId}]:`, error);
     return {
       success: false,
-      error: "Erreur lors de la suppression de la remarque.",
+      error: `تعذر إغلاق التنبيه (المرجع: ${errorId}).`,
     };
   }
 }
 
-/**
- * Allows SUPER_ADMIN to mark an individual public/search remark row as resolved.
- */
 export async function resolveRemarkById(
   remarkId: string
 ): Promise<FlagActionResult> {
   try {
-    const perms = await getCurrentAdminPermissions();
-    if (!perms || perms.role !== "SUPER_ADMIN") {
-      return {
-        success: false,
-        error: "Unauthorized: Seul le Super Admin peut traiter une remarque.",
-      };
+    const admin = await requireAdminUser();
+    if (!admin) {
+      return { success: false, error: "غير مصرح بهذه العملية." };
+    }
+    if (!isValidEntityId(remarkId)) {
+      return { success: false, error: "معرّف الملاحظة غير صالح." };
     }
 
     const updated = await prisma.documentRemark.update({
@@ -252,12 +250,29 @@ export async function resolveRemarkById(
       revalidateDocumentCaches();
     }
 
-    return { success: true, message: "Remarque marquée comme traitée." };
+    return { success: true, message: "تمت معالجة الملاحظة بنجاح." };
   } catch (error) {
-    console.error("Erreur resolveRemarkById:", error);
+    const errorId = randomHex(4);
+    console.error(`resolveRemarkById failed [${errorId}]:`, error);
     return {
       success: false,
-      error: "Erreur lors de la mise à jour de la remarque.",
+      error: `تعذر معالجة الملاحظة (المرجع: ${errorId}).`,
     };
+  }
+}
+
+export async function recordAdminCsvExportAction(rowCount: number): Promise<void> {
+  try {
+    const admin = await requireAdminUser();
+    if (!admin) return;
+    await logSecurityEvent({
+      eventType: "DATA_EXPORTED",
+      severity: "INFO",
+      actorId: admin.id,
+      actorLabel: admin.email,
+      details: `Exported CSV catalog (${Math.max(0, Math.min(100000, Math.trunc(rowCount)))} rows)`,
+    });
+  } catch {
+    // Non-blocking audit call
   }
 }

@@ -42,7 +42,8 @@
         color: #4b5563;
         margin: 0 0 20px;
       }
-      button {
+      .btn {
+        display: inline-block;
         background: #2563eb;
         color: #ffffff;
         border: 0;
@@ -50,6 +51,7 @@
         padding: 12px 22px;
         font-size: 14px;
         font-weight: 600;
+        text-decoration: none;
         cursor: pointer;
       }
     </style>
@@ -62,7 +64,7 @@
         تعذر الاتصال بالشبكة حالياً. يرجى التحقق من اتصالك بالإنترنت ثم إعادة المحاولة.<br />
         Vérifiez votre connexion Internet puis réessayez.
       </p>
-      <button onclick="window.location.reload()">إعادة المحاولة / Réessayer</button>
+      <a class="btn" href="/">إعادة المحاولة / Réessayer</a>
     </div>
   </body>
 </html>

@@ -1,11 +1,13 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
+import { randomHex } from "@/lib/crypto";
+import { logSecurityEvent } from "@/lib/securityAudit";
 import {
-  getCurrentAdminPermissions,
+  requireAdminUser,
   revalidateDocumentCaches,
-  verifyDocumentScope,
-} from "@/lib/adminPermissions";
+} from "@/lib/sessionPermissions";
+import { isValidEntityId, sanitizeTextInput } from "@/lib/validation";
 
 export type RejectActionResult = {
   success: boolean;
@@ -13,78 +15,76 @@ export type RejectActionResult = {
   error?: string;
 };
 
-/**
- * Server Action: Rejects a document with a mandatory reason visible to uploader & admins.
- * Requires SUPER_ADMIN or MODERATOR with canReject + faculty access.
- */
 export async function rejectDocument(
   documentId: string,
   reason: string
 ): Promise<RejectActionResult> {
   try {
-    const perms = await getCurrentAdminPermissions();
-
-    if (!perms) {
+    const admin = await requireAdminUser();
+    if (!admin) {
+      await logSecurityEvent({
+        eventType: "ACCESS_DENIED",
+        severity: "WARN",
+        targetId: documentId,
+        details: "Unauthorized rejectDocument attempt",
+      });
       return {
         success: false,
-        error: "Unauthorized: Vous devez être connecté pour rejeter un document.",
+        error: "غير مصرح: هذه العملية مخصصة للمدير فقط.",
       };
     }
 
-    if (!perms.canReject) {
-      return {
-        success: false,
-        error: "Accès refusé : Votre compte n'a pas la permission de rejeter des documents.",
-      };
+    if (!isValidEntityId(documentId)) {
+      return { success: false, error: "معرّف الوثيقة غير صالح." };
     }
 
-    if (!documentId) {
-      return {
-        success: false,
-        error: "L'identifiant du document est requis.",
-      };
-    }
-
-    const trimmedReason = (reason || "").trim();
+    const trimmedReason = sanitizeTextInput(reason, 600, { allowNewlines: true });
     if (trimmedReason.length < 3) {
       return {
         success: false,
-        error: "Veuillez saisir un motif de rejet clair (au moins 3 caractères).",
+        error: "يرجى تحديد سبب الرفض (3 أحرف على الأقل).",
       };
     }
 
-    const scopeCheck = await verifyDocumentScope(perms, documentId);
-    if (!scopeCheck.ok) {
-      return { success: false, error: scopeCheck.error };
-    }
-
-    const updatedDoc = await prisma.document.update({
+    const updated = await prisma.document.updateMany({
       where: { id: documentId },
       data: {
         status: "REJECTED",
-        rejectionReason: trimmedReason.slice(0, 600),
-        rejectedBy: perms.username,
+        rejectionReason: trimmedReason,
+        rejectedBy: admin.name,
+        moderatedById: admin.id,
+        moderatedAt: new Date(),
         remarkReason: null,
         remarkBy: null,
         remarkAt: null,
       },
-      select: { id: true, title: true },
+    });
+
+    if (updated.count === 0) {
+      return { success: false, error: "الوثيقة غير موجودة." };
+    }
+
+    await logSecurityEvent({
+      eventType: "DOCUMENT_REJECTED",
+      severity: "INFO",
+      actorId: admin.id,
+      actorLabel: admin.email,
+      targetId: documentId,
+      details: `Rejected document: ${trimmedReason.slice(0, 120)}`,
     });
 
     revalidateDocumentCaches(documentId);
 
     return {
       success: true,
-      message: `Le document "${updatedDoc.title}" a été rejeté.`,
+      message: "تم رفض الوثيقة وتسجيل السبب لصاحب الحساب.",
     };
   } catch (error) {
-    console.error("Erreur rejectDocument Server Action:", error);
+    const errorId = randomHex(4);
+    console.error(`rejectDocument failed [${errorId}]:`, error);
     return {
       success: false,
-      error:
-        error instanceof Error
-          ? error.message
-          : "Une erreur est survenue lors du rejet du document.",
+      error: `تعذر رفض الوثيقة (المرجع: ${errorId}).`,
     };
   }
 }

@@ -1,3 +1,5 @@
+import type { DegreeTrackCode } from "@/lib/appConfig";
+
 export interface Semester {
   id: string;
   modules: string[];
@@ -6,13 +8,23 @@ export interface Semester {
 export interface Filiere {
   id: string;
   name: string;
+  degreeLevel?: DegreeTrackCode;
   semesters: Semester[];
 }
 
 export interface Faculty {
   id: string;
   name: string;
+  acronym?: string;
   filieres: Filiere[];
+}
+
+export function getFacultyFilieres(
+  faculty: Faculty | undefined,
+  degreeLevel: DegreeTrackCode = "LICENCE"
+): Filiere[] {
+  if (!faculty) return [];
+  return faculty.filieres.filter((f) => (f.degreeLevel ?? "LICENCE") === degreeLevel);
 }
 
 export const NADOR_FACULTIES: Faculty[] = [
