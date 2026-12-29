@@ -12,6 +12,15 @@
   letter-spacing: normal;
 }
 
+/* Subtle low-contrast off-white Moroccan geometric zellige background pattern */
+.bg-zellige,
+.zellige-bg {
+  background-color: #f8f9fb;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96' viewBox='0 0 100 100'%3E%3Cg fill='none' stroke='%2394a3b8' stroke-width='0.8' stroke-opacity='0.24'%3E%3Cpolygon points='29.3,0 70.7,0 100,29.3 100,70.7 70.7,100 29.3,100 0,70.7 0,29.3'/%3E%3Crect x='29.3' y='29.3' width='41.4' height='41.4'/%3E%3Cpolygon points='50,20.7 79.3,50 50,79.3 20.7,50'/%3E%3Cline x1='29.3' y1='0' x2='29.3' y2='29.3'/%3E%3Cline x1='70.7' y1='0' x2='70.7' y2='29.3'/%3E%3Cline x1='29.3' y1='70.7' x2='29.3' y2='100'/%3E%3Cline x1='70.7' y1='70.7' x2='70.7' y2='100'/%3E%3Cline x1='0' y1='29.3' x2='29.3' y2='29.3'/%3E%3Cline x1='70.7' y1='29.3' x2='100' y2='29.3'/%3E%3Cline x1='0' y1='70.7' x2='29.3' y2='70.7'/%3E%3Cline x1='70.7' y1='70.7' x2='100' y2='70.7'/%3E%3Cpolyline points='0,12 12,12 12,0'/%3E%3Cpolyline points='88,0 88,12 100,12'/%3E%3Cpolyline points='0,88 12,88 12,100'/%3E%3Cpolyline points='88,100 88,88 100,88'/%3E%3C/g%3E%3Cpolygon points='50,29.3 70.7,50 50,70.7 29.3,50' fill='%2394a3b8' fill-opacity='0.035'/%3E%3C/svg%3E");
+  background-size: 96px 96px;
+  background-repeat: repeat;
+}
+
 /* Ensure smooth interactive button feedback and prevent tap delay on touch devices */
 button,
 a,

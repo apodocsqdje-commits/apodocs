@@ -155,7 +155,7 @@ async function DocumentsContent({ searchParams }: { searchParams: SearchParamsPr
 
 export default function DocumentsPage({ searchParams }: PageProps) {
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col font-sans">
+    <div className="min-h-screen flex flex-col font-sans">
       <Navbar />
       <Suspense
         fallback={

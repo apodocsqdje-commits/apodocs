@@ -3,7 +3,7 @@ import { DocumentGridSkeleton } from "@/components/DocumentCardSkeleton";
 
 export default function DocumentsLoading() {
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col font-sans">
+    <div className="min-h-screen flex flex-col font-sans">
       <Navbar />
 
       <main className="flex-1 py-10 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto w-full">

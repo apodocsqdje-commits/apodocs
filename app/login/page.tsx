@@ -23,7 +23,7 @@ export default async function LoginPage({
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col">
+    <div className="min-h-screen flex flex-col">
       <Navbar />
       <main className="flex-1 flex items-center justify-center px-4 py-10">
         <AuthPortalClient initialMode="login" nextPath={params.next} />

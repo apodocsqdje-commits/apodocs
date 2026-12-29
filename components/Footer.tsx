@@ -3,30 +3,14 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Mail, Copy, Check, GraduationCap } from "lucide-react";
 import Logo from "./Logo";
 import { useI18n } from "@/lib/i18nContext";
-
-import { APP_EDITION_LABEL, CONTACT_EMAIL, INSTAGRAM_HANDLE, INSTAGRAM_URL } from "@/lib/appConfig";
-
-function InstagramIcon({ className = "w-4 h-4" }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-      aria-hidden="true"
-    >
-      <rect width="20" height="20" x="2" y="2" rx="5" ry="5" />
-      <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
-      <line x1="17.5" x2="17.51" y1="6.5" y2="6.5" />
-    </svg>
-  );
-}
+import {
+  APP_EDITION_LABEL,
+  CONTACT_EMAIL,
+  INSTAGRAM_HANDLE,
+  INSTAGRAM_URL,
+} from "@/lib/appConfig";
 
 export default function Footer() {
   const pathname = usePathname();
@@ -52,106 +36,101 @@ export default function Footer() {
   };
 
   return (
-    <footer className="bg-white border-t border-gray-200 mt-auto">
+    <footer className="bg-white/90 backdrop-blur-xs border-t border-slate-200/80 mt-auto">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 pb-6 border-b border-gray-100">
-          {/* Left: Brand & Description */}
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 pb-6 border-b border-slate-100">
+          {/* Brand & Campus Scope */}
           <div className="max-w-md space-y-2">
-            <Logo href="/" size="md" />
-            <p className="text-xs sm:text-sm text-gray-500 leading-relaxed">
+            <div className="flex items-center gap-2.5">
+              <Logo href="/" size="md" />
+              <span
+                dir="ltr"
+                className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200"
+              >
+                v1.0 • Licence
+              </span>
+            </div>
+            <p className="text-xs sm:text-sm text-slate-500 leading-relaxed">
               {t(
                 "footer.tagline",
-                "Plateforme académique collaborative pour les étudiants des facultés de Nador (Université Mohammed Premier)."
+                "منصة أكاديمية تشاركية لطلبة كليات الناظور (جامعة محمد الأول) لتسهيل الوصول إلى الدروس والامتحانات."
               )}
             </p>
-            <p className="inline-flex items-center gap-1.5 text-[11px] font-medium text-blue-700 bg-blue-50 border border-blue-100 px-2.5 py-1 rounded-full">
-              <GraduationCap className="w-3.5 h-3.5" />
-              <span>{t("footer.campus", "Campus de Nador • FSAN • FEGN • FSJPN • FLLAN")}</span>
+            <p className="inline-block text-[11px] font-semibold text-slate-700 bg-slate-100/80 border border-slate-200/80 px-2.5 py-1 rounded-full">
+              {t("footer.campus", "القطب الجامعي الناظور • FEGN • FLLAN • FSAN • FSJPN")}
             </p>
           </div>
 
-          {/* Right: Quick Links + Contact & Instagram Card */}
+          {/* Navigation & Contact */}
           <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 sm:gap-6">
-            <nav className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs sm:text-sm font-medium text-gray-600">
-              <Link href="/documents" className="hover:text-blue-600 transition">
-                {t("nav.documents", "Explorer")}
+            <nav className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs sm:text-sm font-medium text-slate-600">
+              <Link href="/" className="hover:text-blue-700 transition">
+                {t("nav.home", "الرئيسية")}
               </Link>
-              <Link href="/faculties" className="hover:text-blue-600 transition">
-                {t("nav.faculties", "Facultés")}
+              <Link href="/documents" className="hover:text-blue-700 transition">
+                {t("nav.documents", "استعراض الوثائق")}
               </Link>
-              <Link href="/upload" className="hover:text-blue-600 transition">
-                {t("nav.upload", "Déposer")}
+              <Link href="/faculties" className="hover:text-blue-700 transition">
+                {t("nav.faculties", "الكليات الأربع")}
               </Link>
-              <Link href="/about" className="hover:text-blue-600 transition">
-                {t("nav.about", "À propos")}
+              <Link href="/about" className="hover:text-blue-700 transition">
+                {t("nav.about", "عن المنصة")}
               </Link>
             </nav>
 
-            <div className="flex flex-col sm:items-end gap-2.5 bg-gray-50/80 border border-gray-200/90 rounded-2xl p-3.5 sm:p-4 w-full sm:w-auto">
-              <div className="flex items-center gap-2 text-xs text-gray-600">
-                <Mail className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                <span className="font-semibold text-gray-900 select-all" dir="ltr">
+            <div className="flex flex-col sm:items-end gap-2.5 bg-slate-50/90 border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 w-full sm:w-auto">
+              <div className="flex items-center gap-2 text-xs text-slate-600">
+                <span className="font-semibold text-slate-900 select-all" dir="ltr">
                   {CONTACT_EMAIL}
                 </span>
                 <button
                   type="button"
                   onClick={handleCopyEmail}
-                  className="p-1 rounded-md hover:bg-gray-200/70 text-gray-500 hover:text-gray-800 transition cursor-pointer"
-                  title={t("footer.copy_email", "Copier l'e-mail")}
-                  aria-label={t("footer.copy_email", "Copier l'e-mail")}
+                  className="px-2 py-0.5 rounded-md bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 text-[11px] font-semibold transition cursor-pointer"
                 >
-                  {copied ? (
-                    <Check className="w-3.5 h-3.5 text-emerald-600" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5" />
-                  )}
+                  {copied ? "تم النسخ" : t("footer.copy_email", "نسخ")}
                 </button>
               </div>
 
               <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                 <a
                   href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent("Contact ApoDocs Nador")}`}
-                  className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white text-xs sm:text-sm font-bold shadow-xs transition cursor-pointer select-none"
+                  className="flex-1 sm:flex-initial text-center px-4 py-2 rounded-xl bg-slate-900 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold transition cursor-pointer select-none"
                 >
-                  <Mail className="w-4 h-4 shrink-0" />
-                  <span>{t("footer.contact_btn", "Nous contacter")}</span>
+                  {t("footer.contact_btn", "تواصل معنا")}
                 </a>
 
                 <a
                   href={INSTAGRAM_URL}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-pink-600 via-rose-500 to-amber-500 hover:opacity-95 text-white text-xs sm:text-sm font-bold shadow-xs transition cursor-pointer select-none"
-                  title={`Instagram @${INSTAGRAM_HANDLE}`}
+                  className="flex-1 sm:flex-initial text-center px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-800 border border-slate-200 text-xs sm:text-sm font-semibold transition cursor-pointer select-none"
+                  dir="ltr"
                 >
-                  <InstagramIcon className="w-4 h-4 shrink-0" />
-                  <span dir="ltr">@{INSTAGRAM_HANDLE}</span>
+                  @{INSTAGRAM_HANDLE}
                 </a>
               </div>
             </div>
           </div>
         </div>
 
-        <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] sm:text-xs text-gray-400">
+        <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] sm:text-xs text-slate-400">
           <span>
             © {new Date().getFullYear()} {APP_EDITION_LABEL} •{" "}
-            {t("footer.rights", "Projet étudiant ouvert et gratuit.")}
+            {t("footer.rights", "مبادرة طلابية مفتوحة ومجانية.")}
           </span>
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-4" dir="ltr">
             <a
               href={INSTAGRAM_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="hover:text-pink-600 transition font-medium inline-flex items-center gap-1"
-              dir="ltr"
+              className="hover:text-slate-700 transition font-medium"
             >
-              <InstagramIcon className="w-3.5 h-3.5" />
-              <span>@{INSTAGRAM_HANDLE}</span>
+              @{INSTAGRAM_HANDLE}
             </a>
             <a
               href={`mailto:${CONTACT_EMAIL}`}
-              className="hover:text-blue-600 transition font-medium"
-              dir="ltr"
+              className="hover:text-blue-700 transition font-medium"
             >
               {CONTACT_EMAIL}
             </a>

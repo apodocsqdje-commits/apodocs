@@ -10,7 +10,7 @@ interface PublicRemarkButtonProps {
   documentId?: string | null;
   documentTitle?: string;
   searchContext?: string | null;
-  variant?: "icon" | "button";
+  variant?: "icon" | "button" | "text";
 }
 
 export default function PublicRemarkButton({
@@ -28,17 +28,17 @@ export default function PublicRemarkButton({
 
   const presetReasons = isSearchLevel
     ? [
-        t("remark.preset_not_found", "Document recherché introuvable"),
-        t("remark.preset_wrong_section", "Les fichiers trouvés ne sont pas à leur place"),
-        t("remark.preset_missing_exam", "Examens / TD manquants pour cette matière"),
-        t("remark.preset_wrong_module_name", "Erreur dans le nom du module ou de la filière"),
-      ]
+      t("remark.preset_not_found", "Document recherché introuvable"),
+      t("remark.preset_wrong_section", "Les fichiers trouvés ne sont pas à leur place"),
+      t("remark.preset_missing_exam", "Examens / TD manquants pour cette matière"),
+      t("remark.preset_wrong_module_name", "Erreur dans le nom du module ou de la filière"),
+    ]
     : [
-        t("remark.preset_wrong_place", "Mal classé (mauvaise faculté, filière ou module)"),
-        t("remark.preset_inappropriate", "Contenu inapproprié ou non sérieux"),
-        t("remark.preset_unreadable", "Document illisible, flou ou incomplet"),
-        t("remark.preset_duplicate", "Doublon ou fichier qui ne correspond pas au titre"),
-      ];
+      t("remark.preset_wrong_place", "Mal classé (mauvaise faculté, filière ou module)"),
+      t("remark.preset_inappropriate", "Contenu inapproprié ou non sérieux"),
+      t("remark.preset_unreadable", "Document illisible, flou ou incomplet"),
+      t("remark.preset_duplicate", "Doublon ou fichier qui ne correspond pas au titre"),
+    ];
 
   const handleConfirm = async (reason: string) => {
     setIsSubmitting(true);
@@ -51,7 +51,7 @@ export default function PublicRemarkButton({
       if (!res.success) {
         alert(
           res.error ||
-            t("remark.error_submit", "Impossible d'envoyer la remarque pour le moment.")
+          t("remark.error_submit", "Impossible d'envoyer la remarque pour le moment.")
         );
       } else {
         setIsOpen(false);
@@ -70,9 +70,22 @@ export default function PublicRemarkButton({
     <>
       {sentNotice ? (
         <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
-          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+          {variant !== "text" && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
           <span>{t("remark.sent_short", "Remarque envoyée")}</span>
         </span>
+      ) : variant === "text" ? (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setIsOpen(true);
+          }}
+          className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-500 hover:text-amber-800 hover:bg-amber-50 border border-transparent hover:border-amber-200 transition cursor-pointer select-none"
+          title={t("remark.button_tooltip", "Faire une remarque (mal classé ou inadapté)")}
+        >
+          {t("remark.button_label", "ملاحظة")}
+        </button>
       ) : variant === "icon" ? (
         <button
           type="button"
@@ -118,13 +131,13 @@ export default function PublicRemarkButton({
         subtitle={
           isSearchLevel
             ? t(
-                "remark.search_modal_subtitle",
-                "Vous n'avez pas trouvé ce que vous cherchez ou les documents ne sont pas à leur place ? Dites-le nous avec la raison."
-              )
+              "remark.search_modal_subtitle",
+              "Vous n'avez pas trouvé ce que vous cherchez ou les documents ne sont pas à leur place ? Dites-le nous avec la raison."
+            )
             : t(
-                "remark.doc_modal_subtitle",
-                "Ce document est mal classé, illisible ou ne correspond pas ? Expliquez la raison à l'administrateur."
-              )
+              "remark.doc_modal_subtitle",
+              "Ce document est mal classé, illisible ou ne correspond pas ? Expliquez la raison à l'administrateur."
+            )
         }
         confirmLabel={t("remark.submit_btn", "Envoyer la remarque")}
         cancelLabel={t("card.close", "Fermer")}

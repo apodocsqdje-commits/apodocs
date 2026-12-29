@@ -1,20 +1,25 @@
 import Navbar from "@/components/Navbar";
 import Hero from "@/components/Hero";
 import HomeFeaturedSection from "@/components/HomeFeaturedSection";
-import { getCachedApprovedCount, getCachedFeaturedDocuments } from "@/lib/cachedData";
+import {
+  getCachedApprovedCount,
+  getCachedFacultyCounts,
+  getCachedFeaturedDocuments,
+} from "@/lib/cachedData";
 
 export default async function Home() {
-  const [totalCount, featuredDocuments] = await Promise.all([
+  const [totalCount, featuredDocuments, facultyCounts] = await Promise.all([
     getCachedApprovedCount(),
-    getCachedFeaturedDocuments(6),
+    getCachedFeaturedDocuments(18),
+    getCachedFacultyCounts(),
   ]);
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col selection:bg-blue-100 selection:text-blue-700 font-sans">
+    <div className="min-h-screen flex flex-col selection:bg-blue-100 selection:text-blue-700 font-sans">
       <Navbar />
 
       <main className="flex-1 pb-16">
-        <Hero totalCount={totalCount} />
+        <Hero totalCount={totalCount} facultyCounts={facultyCounts} />
         <HomeFeaturedSection documents={featuredDocuments} totalCount={totalCount} />
       </main>
     </div>

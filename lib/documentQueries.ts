@@ -20,6 +20,7 @@ export type DocumentRow = {
   semester: number | null;
   module: string | null;
   fileUrl: string;
+  fileSizeBytes: number | null;
   status: string;
   authorId: string | null;
   authorName: string | null;
@@ -72,6 +73,7 @@ const DOCUMENT_SELECT = `
   d.semester,
   d.module,
   d."fileUrl" AS "fileUrl",
+  d."fileSizeBytes" AS "fileSizeBytes",
   d.status::text AS "status",
   d."authorId" AS "authorId",
   COALESCE(u.name, d."authorName") AS "authorName",
@@ -107,6 +109,7 @@ export function mapDocumentRow(row: DocumentRow): DocumentCardItem {
     title: row.title,
     type: row.type,
     fileUrl: row.fileUrl,
+    fileSizeBytes: row.fileSizeBytes ?? null,
     status: row.status,
     authorName: row.authorName,
     authorRole: row.authorRole ?? undefined,

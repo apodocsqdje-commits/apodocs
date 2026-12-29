@@ -44,8 +44,8 @@ export default async function RootLayout({
   const nonce = headerList.get("x-nonce") || undefined;
 
   return (
-    <html lang="fr" className="h-full antialiased" data-csp-nonce={nonce ? "1" : undefined}>
-      <body className="min-h-full flex flex-col font-sans">
+    <html lang="ar" dir="rtl" className="h-full antialiased" data-csp-nonce={nonce ? "1" : undefined}>
+      <body className="min-h-full flex flex-col font-sans zellige-bg text-slate-900">
         <SessionUserProvider
           user={
             user
@@ -60,7 +60,7 @@ export default async function RootLayout({
           }
         >
           <I18nProvider>
-            <div className="min-h-screen bg-gray-50 flex flex-col">
+            <div className="min-h-screen flex flex-col">
               <div className="flex-1 flex flex-col">{children}</div>
               <Footer />
             </div>
